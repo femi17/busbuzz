@@ -555,169 +555,131 @@ function serviceClient(): SupabaseClient {
   );
 }
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 async function loadSchoolName(supabase: SupabaseClient, schoolId: string): Promise<string> {
   const { data } = await supabase.from('schools').select('name').eq('id', schoolId).maybeSingle();
   return (data as { name?: string } | null)?.name ?? 'Your school';
 }
 
+const joinNames = (names: string[]) =>
+  names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+
 type LinkResult =
-  | { ok: true; parentId: string; isNewUser: boolean; newlyLinked: boolean }
+  | { ok: true; parentId: string; isNewUser: boolean; emailSent: boolean }
   | { ok: false; error: string };
 
-// Find-or-create the parent account, then link it to the student.
-// Parents are created already-confirmed (not invited). The parent app is a
-// code-login PWA, so an invite / email-confirmation LINK is useless — it
-// opens in a browser tab, not the installed app — and, worse, leaves the
-// account unconfirmed, which makes signInWithOtp send a "Confirm signup"
-// link instead of the 6-digit login code. A confirmed account takes the
-// Magic Link / OTP code path straight away. The welcome email (below) only
-// tells the parent where to sign in; it carries no login link.
+// Find-or-create the parent account, then link it to the student(s).
+//
+// NEW parents get Supabase Auth's "Invite user" email — sent through the
+// project's own SMTP (the same path that delivers the 6-digit login codes),
+// so there's no separate email key to manage. The invite template is
+// customised to be a welcome note pointing at app.busbuzz.com.ng; it reads
+// {{ .Data.name }}, {{ .Data.school_name }} and {{ .Data.child_names }} from
+// the metadata set here.
+//
+// The account is CONFIRMED immediately after the invite. An unconfirmed
+// account makes signInWithOtp send a "Confirm signup" link instead of the
+// 6-digit code, which the installed PWA can't use — that's why parents were
+// created confirmed in the first place.
+//
+// EXISTING parents (already have an account) are just linked — no email.
 async function linkParent(
   service: SupabaseClient,
-  studentId: string,
+  studentIds: string[],
   email: string,
   name: string | undefined,
+  welcome: { schoolName: string; childNames: string[] },
 ): Promise<LinkResult> {
   let parentId: string;
-  let isNewUser: boolean;
+  let isNewUser = false;
+  let emailSent = false;
 
-  const created = await service.auth.admin.createUser({
-    email,
-    email_confirm: true,
-    user_metadata: { name: name ?? email },
+  const invited = await service.auth.admin.inviteUserByEmail(email, {
+    redirectTo: PARENT_APP_URL,
+    data: {
+      name: name ?? email,
+      school_name: welcome.schoolName,
+      child_names: joinNames(welcome.childNames),
+    },
   });
 
-  if (created.error) {
-    if (!(created.error.message ?? '').includes('already been registered')) {
-      console.error('[manage-student] createUser failed:', created.error.message);
-      return { ok: false, error: 'Failed to create parent account' };
-    }
-    // Existing account: generateLink is the cheapest email → user lookup.
-    // It only RETURNS a link — nothing is emailed.
-    const lookup = await service.auth.admin.generateLink({ type: 'magiclink', email });
-    if (lookup.error || !lookup.data.user) {
-      return { ok: false, error: 'Failed to look up parent account' };
-    }
-    parentId = lookup.data.user.id;
-    isNewUser = false;
-
-    const { data: profile } = await service
-      .from('profiles')
-      .select('role, name')
-      .eq('id', parentId)
-      .maybeSingle();
-    if (!profile) {
-      // Login account exists but its profile row is gone (e.g. deleted by hand
-      // in the table editor — that leaves auth.users behind). student_parents
-      // references profiles, so recreate it as a parent instead of failing.
-      const { error: healError } = await service
-        .from('profiles')
-        .insert({ id: parentId, name: name ?? email, role: 'PARENT', email });
-      if (healError && healError.code !== '23505') {
-        console.error('[manage-student] profile repair failed:', healError.message);
-        return { ok: false, error: 'Parent account is incomplete — contact BusBuzz support' };
-      }
-    }
-    const role = (profile as { role?: string } | null)?.role;
-    if (role && role !== 'PARENT') {
-      return {
-        ok: false,
-        error: `${email} belongs to a ${role.replace('_', ' ').toLowerCase()} account — use a different email for the parent`,
-      };
-    }
-    // Fill in a real name if the account only had its email as a name.
-    const currentName = (profile as { name?: string } | null)?.name;
-    if (name && (!currentName || currentName === email)) {
-      await service.from('profiles').update({ name }).eq('id', parentId);
+  if (!invited.error && invited.data.user) {
+    parentId = invited.data.user.id;
+    isNewUser = true;
+    emailSent = true;
+    const { error: confirmError } = await service.auth.admin.updateUserById(parentId, {
+      email_confirm: true,
+    });
+    if (confirmError) {
+      console.error('[manage-student] confirm after invite failed:', confirmError.message);
     }
   } else {
-    if (!created.data.user) return { ok: false, error: 'Failed to create parent account' };
-    parentId = created.data.user.id;
-    isNewUser = true;
-  }
+    const message = invited.error?.message ?? '';
+    if (!/already been registered|already registered|already exists/i.test(message)) {
+      console.error('[manage-student] invite failed:', message);
+      // Most likely SMTP / email rate-limit trouble — still create the account
+      // so the parent can sign in; the admin is told the email didn't go.
+      const created = await service.auth.admin.createUser({
+        email,
+        email_confirm: true,
+        user_metadata: { name: name ?? email },
+      });
+      if (created.error || !created.data.user) {
+        console.error('[manage-student] createUser fallback failed:', created.error?.message);
+        return { ok: false, error: 'Failed to create parent account' };
+      }
+      parentId = created.data.user.id;
+      isNewUser = true;
+    } else {
+      // Existing account: generateLink is the cheapest email → user lookup.
+      // It only RETURNS a link — nothing is emailed.
+      const lookup = await service.auth.admin.generateLink({ type: 'magiclink', email });
+      if (lookup.error || !lookup.data.user) {
+        return { ok: false, error: 'Failed to look up parent account' };
+      }
+      parentId = lookup.data.user.id;
 
-  const { error: linkError } = await service
-    .from('student_parents')
-    .insert({ student_id: studentId, parent_id: parentId });
-  if (linkError && linkError.code !== '23505') {
-    console.error('[manage-student] link failed:', linkError.code, linkError.message);
-    return { ok: false, error: 'Failed to link parent to student' };
-  }
-  return { ok: true, parentId, isNewUser, newlyLinked: !linkError };
-}
-
-// "Your child has been added to BusBuzz" — instructions only, no login link
-// (see linkParent). Best-effort: returns false (never throws) when Resend
-// isn't configured or rejects the send, so the caller can tell the admin.
-async function sendParentWelcomeEmail(opts: {
-  to: string;
-  parentName?: string;
-  childNames: string[];
-  schoolName: string;
-}): Promise<boolean> {
-  const resendKey = Deno.env.get('RESEND_API_KEY');
-  if (!resendKey) {
-    console.warn('[manage-student] RESEND_API_KEY not set — parent welcome email skipped');
-    return false;
-  }
-  const from = Deno.env.get('PARENT_FROM_EMAIL') ?? 'BusBuzz <hello@busbuzz.com.ng>';
-  const school = escapeHtml(opts.schoolName);
-  const children = opts.childNames.map(escapeHtml);
-  const childList =
-    children.length === 1
-      ? `<b>${children[0]}</b>`
-      : children.slice(0, -1).map((c) => `<b>${c}</b>`).join(', ') + ` and <b>${children.at(-1)}</b>`;
-  const greeting = opts.parentName ? `Hello ${escapeHtml(opts.parentName)},` : 'Hello,';
-  const email = escapeHtml(opts.to);
-
-  const html = `
-  <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;color:#0A0E19;">
-    <div style="height:6px;background:#FFC900;border-radius:6px 6px 0 0;"></div>
-    <div style="padding:28px 24px;">
-      <p style="font-family:monospace;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#888;margin:0 0 10px;">${school}</p>
-      <h1 style="font-size:22px;margin:0 0 16px;">Track the school bus live with BusBuzz</h1>
-      <p style="font-size:15px;line-height:1.6;margin:0 0 12px;">${greeting}</p>
-      <p style="font-size:15px;line-height:1.6;margin:0 0 20px;">${school} has added you as a parent of ${childList} on BusBuzz. You'll see the bus on a live map and get alerts when it's on the way, nearly at your stop, and when your child boards and is dropped off.</p>
-      <div style="background:#F5F3EE;border-radius:12px;padding:18px 20px;margin:0 0 20px;">
-        <p style="font-size:14px;font-weight:700;margin:0 0 10px;">To get started:</p>
-        <ol style="font-size:14px;line-height:1.7;margin:0;padding-left:20px;">
-          <li>On your phone, open <a href="${PARENT_APP_URL}" style="color:#0A0E19;font-weight:700;">app.busbuzz.com.ng</a></li>
-          <li>Sign in with <b>${email}</b> — we'll email you a 6-digit code</li>
-          <li>Add BusBuzz to your Home Screen and tap <b>Enable notifications</b></li>
-        </ol>
-      </div>
-      <p style="font-size:12px;color:#888;line-height:1.5;margin:0;">You're receiving this because ${school} registered this email for school bus updates. If you think this is a mistake, contact the school.</p>
-    </div>
-  </div>`;
-
-  try {
-    const resp = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from,
-        to: [opts.to],
-        subject: `${opts.schoolName}: track ${opts.childNames.length === 1 ? opts.childNames[0] + "'s" : "your children's"} school bus on BusBuzz`,
-        html,
-      }),
-    });
-    if (!resp.ok) {
-      console.error(`[manage-student] Resend ${resp.status}: ${await resp.text()}`);
-      return false;
+      const { data: profile } = await service
+        .from('profiles')
+        .select('role, name')
+        .eq('id', parentId)
+        .maybeSingle();
+      if (!profile) {
+        // Login account exists but its profile row is gone (e.g. deleted by hand
+        // in the table editor — that leaves auth.users behind). student_parents
+        // references profiles, so recreate it as a parent instead of failing.
+        const { error: healError } = await service
+          .from('profiles')
+          .insert({ id: parentId, name: name ?? email, role: 'PARENT', email });
+        if (healError && healError.code !== '23505') {
+          console.error('[manage-student] profile repair failed:', healError.message);
+          return { ok: false, error: 'Parent account is incomplete — contact BusBuzz support' };
+        }
+      }
+      const role = (profile as { role?: string } | null)?.role;
+      if (role && role !== 'PARENT') {
+        return {
+          ok: false,
+          error: `${email} belongs to a ${role.replace('_', ' ').toLowerCase()} account — use a different email for the parent`,
+        };
+      }
+      // Fill in a real name if the account only had its email as a name.
+      const currentName = (profile as { name?: string } | null)?.name;
+      if (name && (!currentName || currentName === email)) {
+        await service.from('profiles').update({ name }).eq('id', parentId);
+      }
     }
-    return true;
-  } catch (err) {
-    console.error('[manage-student] welcome email failed:', (err as Error).message);
-    return false;
   }
+
+  for (const studentId of studentIds) {
+    const { error: linkError } = await service
+      .from('student_parents')
+      .insert({ student_id: studentId, parent_id: parentId });
+    if (linkError && linkError.code !== '23505') {
+      console.error('[manage-student] link failed:', linkError.code, linkError.message);
+      return { ok: false, error: 'Failed to link parent to student' };
+    }
+  }
+  return { ok: true, parentId, isNewUser, emailSent };
 }
 
 // ── Bulk import ──────────────────────────────────────────────────────────────
@@ -878,8 +840,8 @@ async function handleBulkImport(
     }
   }
 
-  // Parents: link each, then ONE welcome email per parent listing all of
-  // their children from this file (siblings share a parent row-by-row).
+  // Parents: group rows by email first so siblings share ONE account and ONE
+  // welcome email that names all of their children from this file.
   const parentErrors: string[] = [];
   let parentsLinked = 0;
   let emailsSent = 0;
@@ -888,30 +850,23 @@ async function handleBulkImport(
     const service = serviceClient();
     const schoolName = await loadSchoolName(supabase, schoolId);
     const nameById = new Map(toInsert.map((r) => [r.id, r.name]));
-    const byEmail = new Map<string, { name: string; children: string[] }>();
-
+    const byEmail = new Map<string, { name: string; studentIds: string[] }>();
     for (const [studentId, parent] of parentsFor) {
-      const res = await linkParent(service, studentId, parent.email, parent.name);
-      const childName = nameById.get(studentId)!;
-      if (!res.ok) {
-        parentErrors.push(`${childName}: ${res.error}`);
-        continue;
-      }
-      parentsLinked += 1;
-      const entry = byEmail.get(parent.email) ?? { name: parent.name, children: [] };
-      entry.children.push(childName);
+      const entry = byEmail.get(parent.email) ?? { name: parent.name, studentIds: [] };
+      entry.studentIds.push(studentId);
       byEmail.set(parent.email, entry);
     }
 
     for (const [email, p] of byEmail) {
-      const sent = await sendParentWelcomeEmail({
-        to: email,
-        parentName: p.name,
-        childNames: p.children,
-        schoolName,
-      });
-      if (sent) emailsSent += 1;
-      else notEmailed.push(email);
+      const childNames = p.studentIds.map((id) => nameById.get(id)!);
+      const res = await linkParent(service, p.studentIds, email, p.name, { schoolName, childNames });
+      if (!res.ok) {
+        parentErrors.push(`${joinNames(childNames)}: ${res.error}`);
+        continue;
+      }
+      parentsLinked += p.studentIds.length;
+      if (res.emailSent) emailsSent += 1;
+      else if (res.isNewUser) notEmailed.push(email);
     }
   }
 
@@ -974,20 +929,12 @@ async function handleInviteParent(
   }
 
   const email = parentEmail.trim().toLowerCase();
-  const res = await linkParent(serviceClient(), studentId, email, parentName);
+  const res = await linkParent(serviceClient(), [studentId], email, parentName, {
+    schoolName: await loadSchoolName(supabase, schoolId),
+    childNames: [(student as { name: string }).name],
+  });
   if (!res.ok) {
     return jsonResponse({ error: res.error, statusCode: 400 }, 400);
-  }
-
-  // Email only on a NEW link — re-adding an already-linked parent is a no-op.
-  let emailSent = false;
-  if (res.newlyLinked) {
-    emailSent = await sendParentWelcomeEmail({
-      to: email,
-      parentName,
-      childNames: [(student as { name: string }).name],
-      schoolName: await loadSchoolName(supabase, schoolId),
-    });
   }
 
   return jsonResponse(
@@ -997,7 +944,7 @@ async function handleInviteParent(
         email,
         studentId,
         isNewUser: res.isNewUser,
-        emailSent,
+        emailSent: res.emailSent,
       },
       message: 'Parent added',
     },

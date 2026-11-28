@@ -142,7 +142,7 @@ export function ParentInviteForm({ studentId, onInvited }: { studentId: string; 
 
         {selectedParent ? (
           <p className="text-[12px] text-sub">
-            Linking an existing parent — they'll get an email saying this child was added.
+            Linking an existing parent — they already have an account, so no email is sent.
           </p>
         ) : (
           <div>
@@ -165,7 +165,9 @@ export function ParentInviteForm({ studentId, onInvited }: { studentId: string; 
               <span className="text-[12px] text-sub">
                 — {parent.emailSent
                   ? 'added, welcome email sent'
-                  : 'added — email not sent; ask them to sign in at app.busbuzz.com.ng with this email'}
+                  : !parent.isNewUser
+                    ? 'added — they already have a BusBuzz account and can sign in now'
+                    : 'added — email not sent; ask them to sign in at app.busbuzz.com.ng with this email'}
               </span>
             </div>
           ))}
