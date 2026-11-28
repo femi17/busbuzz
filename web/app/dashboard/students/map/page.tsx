@@ -895,7 +895,10 @@ export default function StudentMapPage() {
             <p className="text-sm text-sub animate-pulse">Loading map…</p>
           </div>
         )}
-        <div ref={mapRef} className="absolute inset-0" />
+        {/* h-full/w-full, not just inset-0: maplibre-gl.css forces
+            .maplibregl-map to position:relative, which collapses an
+            inset-only box to 0px tall (blank map). */}
+        <div ref={mapRef} className="absolute inset-0 h-full w-full" />
 
         {/* Route context chip */}
         {selectedRouteName && (
