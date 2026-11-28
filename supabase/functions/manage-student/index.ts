@@ -614,6 +614,18 @@ async function linkParent(
       .select('role, name')
       .eq('id', parentId)
       .maybeSingle();
+    if (!profile) {
+      // Login account exists but its profile row is gone (e.g. deleted by hand
+      // in the table editor — that leaves auth.users behind). student_parents
+      // references profiles, so recreate it as a parent instead of failing.
+      const { error: healError } = await service
+        .from('profiles')
+        .insert({ id: parentId, name: name ?? email, role: 'PARENT', email });
+      if (healError && healError.code !== '23505') {
+        console.error('[manage-student] profile repair failed:', healError.message);
+        return { ok: false, error: 'Parent account is incomplete — contact BusBuzz support' };
+      }
+    }
     const role = (profile as { role?: string } | null)?.role;
     if (role && role !== 'PARENT') {
       return {
@@ -636,6 +648,7 @@ async function linkParent(
     .from('student_parents')
     .insert({ student_id: studentId, parent_id: parentId });
   if (linkError && linkError.code !== '23505') {
+    console.error('[manage-student] link failed:', linkError.code, linkError.message);
     return { ok: false, error: 'Failed to link parent to student' };
   }
   return { ok: true, parentId, isNewUser, newlyLinked: !linkError };
