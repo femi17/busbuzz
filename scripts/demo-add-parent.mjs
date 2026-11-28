@@ -1,7 +1,7 @@
 // Register a demo visitor (e.g. a school's head/proprietor) as a parent of a
 // demo child, so they can sign into the parent PWA and receive every alert.
 //
-//   node scripts/demo-add-parent.mjs head@school.com                # → Tomiwa (bus 1)
+//   node scripts/demo-add-parent.mjs head@school.com --name="Mrs Ade"   # → Tomiwa (bus 1)
 //   node scripts/demo-add-parent.mjs head@school.com --name="Mrs Ade" --bus=3
 //   node scripts/demo-add-parent.mjs head@school.com --remove       # unlink again
 //
@@ -28,7 +28,7 @@ const email = args.find((a) => !a.startsWith('--'))?.trim().toLowerCase();
 
 if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
   console.error(
-    'Usage: node scripts/demo-add-parent.mjs <email> [--name="Full Name"] [--bus=1-5] [--remove]',
+    'Usage: node scripts/demo-add-parent.mjs <email> --name="Full Name" [--bus=1-5]   |   <email> --remove',
   );
   process.exit(1);
 }
@@ -45,6 +45,10 @@ const child = route.students[studentIndex - 1];
 const childId = studentId(routeIndex, studentIndex);
 const name = typeof flag('name') === 'string' ? flag('name') : undefined;
 const remove = flag('remove') === true;
+if (!remove && !name?.trim()) {
+  console.error('A parent name is required: --name="Mrs Ade"');
+  process.exit(1);
+}
 
 const { url, serviceKey } = env();
 const admin = createClient(url, serviceKey, {

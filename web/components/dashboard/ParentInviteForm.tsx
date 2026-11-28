@@ -71,6 +71,8 @@ export function ParentInviteForm({ studentId, onInvited }: { studentId: string; 
     setInviteError(null);
     const emailParse = inviteEmailSchema.safeParse(parentEmail);
     if (!emailParse.success) { setInviteError(emailParse.error.issues[0]?.message ?? 'Invalid email'); return; }
+    const trimmedName = parentName.trim();
+    if (!selectedParent && !trimmedName) { setInviteError("Enter the parent's name"); return; }
     setIsInviting(true);
     try {
       const supabase = createClient();
@@ -79,7 +81,7 @@ export function ParentInviteForm({ studentId, onInvited }: { studentId: string; 
       const response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/manage-student`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}`, apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY! },
-        body: JSON.stringify({ action: 'invite-parent', studentId, parentEmail: emailParse.data, parentName: parentName || undefined }),
+        body: JSON.stringify({ action: 'invite-parent', studentId, parentEmail: emailParse.data, parentName: trimmedName || undefined }),
       });
       if (!response.ok) { const errorBody = await response.json().catch(() => null); setInviteError(errorBody?.error ?? 'Failed to add parent'); return; }
       const successBody = await response.json();
@@ -144,12 +146,12 @@ export function ParentInviteForm({ studentId, onInvited }: { studentId: string; 
           </p>
         ) : (
           <div>
-            <label className={labelClass}>Parent Name (optional)</label>
-            <input type="text" value={parentName} onChange={(e) => setParentName(e.target.value)} placeholder="e.g., Mrs. Okafor" className={inputClass} />
+            <label className={labelClass}>Parent Name</label>
+            <input type="text" value={parentName} onChange={(e) => setParentName(e.target.value)} placeholder="e.g., Mrs. Okafor" required maxLength={200} className={inputClass} />
           </div>
         )}
 
-        <button type="submit" disabled={isInviting || !parentEmail} className="self-start rounded-[var(--radius-btn)] border border-rule px-4 py-2.5 text-sm font-medium text-ink hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-60 active:scale-95 transition-all duration-150">
+        <button type="submit" disabled={isInviting || !parentEmail || (!selectedParent && !parentName.trim())} className="self-start rounded-[var(--radius-btn)] border border-rule px-4 py-2.5 text-sm font-medium text-ink hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-60 active:scale-95 transition-all duration-150">
           {isInviting ? 'Adding…' : selectedParent ? 'Link Parent' : 'Add Parent'}
         </button>
       </form>
