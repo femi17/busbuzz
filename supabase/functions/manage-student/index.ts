@@ -544,6 +544,174 @@ async function handleUpdate(req: Request): Promise<Response> {
   );
 }
 
+// ── Parents: shared by invite-parent and bulk import ─────────────────────────
+
+const PARENT_APP_URL = 'https://app.busbuzz.com.ng';
+
+function serviceClient(): SupabaseClient {
+  return createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS')!)['default'],
+  );
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function loadSchoolName(supabase: SupabaseClient, schoolId: string): Promise<string> {
+  const { data } = await supabase.from('schools').select('name').eq('id', schoolId).maybeSingle();
+  return (data as { name?: string } | null)?.name ?? 'Your school';
+}
+
+type LinkResult =
+  | { ok: true; parentId: string; isNewUser: boolean; newlyLinked: boolean }
+  | { ok: false; error: string };
+
+// Find-or-create the parent account, then link it to the student.
+// Parents are created already-confirmed (not invited). The parent app is a
+// code-login PWA, so an invite / email-confirmation LINK is useless — it
+// opens in a browser tab, not the installed app — and, worse, leaves the
+// account unconfirmed, which makes signInWithOtp send a "Confirm signup"
+// link instead of the 6-digit login code. A confirmed account takes the
+// Magic Link / OTP code path straight away. The welcome email (below) only
+// tells the parent where to sign in; it carries no login link.
+async function linkParent(
+  service: SupabaseClient,
+  studentId: string,
+  email: string,
+  name: string | undefined,
+): Promise<LinkResult> {
+  let parentId: string;
+  let isNewUser: boolean;
+
+  const created = await service.auth.admin.createUser({
+    email,
+    email_confirm: true,
+    user_metadata: { name: name ?? email },
+  });
+
+  if (created.error) {
+    if (!(created.error.message ?? '').includes('already been registered')) {
+      console.error('[manage-student] createUser failed:', created.error.message);
+      return { ok: false, error: 'Failed to create parent account' };
+    }
+    // Existing account: generateLink is the cheapest email → user lookup.
+    // It only RETURNS a link — nothing is emailed.
+    const lookup = await service.auth.admin.generateLink({ type: 'magiclink', email });
+    if (lookup.error || !lookup.data.user) {
+      return { ok: false, error: 'Failed to look up parent account' };
+    }
+    parentId = lookup.data.user.id;
+    isNewUser = false;
+
+    const { data: profile } = await service
+      .from('profiles')
+      .select('role, name')
+      .eq('id', parentId)
+      .maybeSingle();
+    const role = (profile as { role?: string } | null)?.role;
+    if (role && role !== 'PARENT') {
+      return {
+        ok: false,
+        error: `${email} belongs to a ${role.replace('_', ' ').toLowerCase()} account — use a different email for the parent`,
+      };
+    }
+    // Fill in a real name if the account only had its email as a name.
+    const currentName = (profile as { name?: string } | null)?.name;
+    if (name && (!currentName || currentName === email)) {
+      await service.from('profiles').update({ name }).eq('id', parentId);
+    }
+  } else {
+    if (!created.data.user) return { ok: false, error: 'Failed to create parent account' };
+    parentId = created.data.user.id;
+    isNewUser = true;
+  }
+
+  const { error: linkError } = await service
+    .from('student_parents')
+    .insert({ student_id: studentId, parent_id: parentId });
+  if (linkError && linkError.code !== '23505') {
+    return { ok: false, error: 'Failed to link parent to student' };
+  }
+  return { ok: true, parentId, isNewUser, newlyLinked: !linkError };
+}
+
+// "Your child has been added to BusBuzz" — instructions only, no login link
+// (see linkParent). Best-effort: returns false (never throws) when Resend
+// isn't configured or rejects the send, so the caller can tell the admin.
+async function sendParentWelcomeEmail(opts: {
+  to: string;
+  parentName?: string;
+  childNames: string[];
+  schoolName: string;
+}): Promise<boolean> {
+  const resendKey = Deno.env.get('RESEND_API_KEY');
+  if (!resendKey) {
+    console.warn('[manage-student] RESEND_API_KEY not set — parent welcome email skipped');
+    return false;
+  }
+  const from = Deno.env.get('PARENT_FROM_EMAIL') ?? 'BusBuzz <hello@busbuzz.com.ng>';
+  const school = escapeHtml(opts.schoolName);
+  const children = opts.childNames.map(escapeHtml);
+  const childList =
+    children.length === 1
+      ? `<b>${children[0]}</b>`
+      : children.slice(0, -1).map((c) => `<b>${c}</b>`).join(', ') + ` and <b>${children.at(-1)}</b>`;
+  const greeting = opts.parentName ? `Hello ${escapeHtml(opts.parentName)},` : 'Hello,';
+  const email = escapeHtml(opts.to);
+
+  const html = `
+  <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;color:#0A0E19;">
+    <div style="height:6px;background:#FFC900;border-radius:6px 6px 0 0;"></div>
+    <div style="padding:28px 24px;">
+      <p style="font-family:monospace;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#888;margin:0 0 10px;">${school}</p>
+      <h1 style="font-size:22px;margin:0 0 16px;">Track the school bus live with BusBuzz</h1>
+      <p style="font-size:15px;line-height:1.6;margin:0 0 12px;">${greeting}</p>
+      <p style="font-size:15px;line-height:1.6;margin:0 0 20px;">${school} has added you as a parent of ${childList} on BusBuzz. You'll see the bus on a live map and get alerts when it's on the way, nearly at your stop, and when your child boards and is dropped off.</p>
+      <div style="background:#F5F3EE;border-radius:12px;padding:18px 20px;margin:0 0 20px;">
+        <p style="font-size:14px;font-weight:700;margin:0 0 10px;">To get started:</p>
+        <ol style="font-size:14px;line-height:1.7;margin:0;padding-left:20px;">
+          <li>On your phone, open <a href="${PARENT_APP_URL}" style="color:#0A0E19;font-weight:700;">app.busbuzz.com.ng</a></li>
+          <li>Sign in with <b>${email}</b> — we'll email you a 6-digit code</li>
+          <li>Add BusBuzz to your Home Screen and tap <b>Enable notifications</b></li>
+        </ol>
+      </div>
+      <p style="font-size:12px;color:#888;line-height:1.5;margin:0;">You're receiving this because ${school} registered this email for school bus updates. If you think this is a mistake, contact the school.</p>
+    </div>
+  </div>`;
+
+  try {
+    const resp = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from,
+        to: [opts.to],
+        subject: `${opts.schoolName}: track ${opts.childNames.length === 1 ? opts.childNames[0] + "'s" : "your children's"} school bus on BusBuzz`,
+        html,
+      }),
+    });
+    if (!resp.ok) {
+      console.error(`[manage-student] Resend ${resp.status}: ${await resp.text()}`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error('[manage-student] welcome email failed:', (err as Error).message);
+    return false;
+  }
+}
+
+// ── Bulk import ──────────────────────────────────────────────────────────────
+
+const normKey = (name: string, className: string) =>
+  `${name.toLowerCase().replace(/\s+/g, ' ').trim()}|${className.toLowerCase().replace(/\s+/g, ' ').trim()}`;
+
 async function handleBulkImport(
   req: Request,
   body: Record<string, unknown>,
@@ -566,13 +734,14 @@ async function handleBulkImport(
 
   const { students } = parseResult.data;
 
-  const { data: routes, error: routesError } = await supabase
-    .from('routes')
-    .select('id, name')
-    .eq('school_id', schoolId);
+  const [{ data: routes, error: routesError }, { data: existing, error: existingError }] =
+    await Promise.all([
+      supabase.from('routes').select('id, name').eq('school_id', schoolId),
+      supabase.from('students').select('name, class_name').eq('school_id', schoolId).eq('is_active', true),
+    ]);
 
-  if (routesError) {
-    console.error('[manage-student] bulk import route lookup failed:', routesError.message);
+  if (routesError || existingError) {
+    console.error('[manage-student] bulk import lookup failed:', (routesError ?? existingError)!.message);
     return jsonResponse(
       { error: 'Failed to import students', statusCode: 500 },
       500,
@@ -583,51 +752,73 @@ async function handleBulkImport(
   for (const route of (routes ?? []) as { id: string; name: string }[]) {
     routeMap.set(route.name.toLowerCase().trim(), route.id);
   }
+  // Re-uploading the same file must not create every student twice. The
+  // dashboard already flags these in its preview; this is the safety net.
+  const seen = new Set(
+    ((existing ?? []) as { name: string; class_name: string }[]).map((s) => normKey(s.name, s.class_name)),
+  );
 
-  const toInsert: Array<{
+  type InsertRow = {
+    id: string;
     school_id: string;
     name: string;
     class_name: string;
-    pickup_address: string | null;
+    pickup_address: string;
     pickup_lat: number | null;
     pickup_lng: number | null;
     route_id: string;
     stop_id: string | null;
-  }> = [];
+    trip_type: 'MORNING' | 'AFTERNOON' | 'BOTH';
+  };
+  const toInsert: InsertRow[] = [];
+  const parentsFor = new Map<string, { email: string; name: string }>(); // studentId → parent
   const unmatchedSet = new Set<string>();
+  const duplicates: string[] = [];
   let skipped = 0;
 
   for (const student of students) {
     const routeId = routeMap.get(student.routeName.toLowerCase().trim());
-    if (routeId) {
-      toInsert.push({
-        school_id: schoolId,
-        name: student.name,
-        class_name: student.className,
-        pickup_address: student.pickupAddress ?? null,
-        pickup_lat: null,
-        pickup_lng: null,
-        route_id: routeId,
-        stop_id: null,
-      });
-    } else {
+    if (!routeId) {
       unmatchedSet.add(student.routeName);
       skipped += 1;
+      continue;
+    }
+    const key = normKey(student.name, student.className);
+    if (seen.has(key)) {
+      duplicates.push(`${student.name} (${student.className})`);
+      skipped += 1;
+      continue;
+    }
+    seen.add(key);
+    const id = crypto.randomUUID();
+    toInsert.push({
+      id,
+      school_id: schoolId,
+      name: student.name,
+      class_name: student.className,
+      pickup_address: student.pickupAddress,
+      pickup_lat: null,
+      pickup_lng: null,
+      route_id: routeId,
+      stop_id: null,
+      trip_type: student.tripType,
+    });
+    if (student.parentEmail && student.parentName) {
+      parentsFor.set(id, { email: student.parentEmail, name: student.parentName });
     }
   }
 
   // Geocode addresses server-side so imported students get a real map
   // location immediately, instead of waiting on the admin to open Map
   // Students later. Best-effort and rate-limited to a small concurrency —
-  // a failed/absent lookup just leaves pickup_lat/pickup_lng null.
+  // a failed lookup leaves pickup_lat/pickup_lng null and is reported back.
   {
     const GEOCODE_BATCH_SIZE = 10;
-    const rowsWithAddress = toInsert.filter((row) => row.pickup_address);
-    for (let i = 0; i < rowsWithAddress.length; i += GEOCODE_BATCH_SIZE) {
-      const batch = rowsWithAddress.slice(i, i + GEOCODE_BATCH_SIZE);
+    for (let i = 0; i < toInsert.length; i += GEOCODE_BATCH_SIZE) {
+      const batch = toInsert.slice(i, i + GEOCODE_BATCH_SIZE);
       await Promise.all(
         batch.map(async (row) => {
-          const coords = await geocodeAddress(row.pickup_address!);
+          const coords = await geocodeAddress(row.pickup_address);
           if (coords) {
             row.pickup_lat = coords.lat;
             row.pickup_lng = coords.lng;
@@ -674,12 +865,55 @@ async function handleBulkImport(
     }
   }
 
+  // Parents: link each, then ONE welcome email per parent listing all of
+  // their children from this file (siblings share a parent row-by-row).
+  const parentErrors: string[] = [];
+  let parentsLinked = 0;
+  let emailsSent = 0;
+  const notEmailed: string[] = [];
+  if (parentsFor.size > 0) {
+    const service = serviceClient();
+    const schoolName = await loadSchoolName(supabase, schoolId);
+    const nameById = new Map(toInsert.map((r) => [r.id, r.name]));
+    const byEmail = new Map<string, { name: string; children: string[] }>();
+
+    for (const [studentId, parent] of parentsFor) {
+      const res = await linkParent(service, studentId, parent.email, parent.name);
+      const childName = nameById.get(studentId)!;
+      if (!res.ok) {
+        parentErrors.push(`${childName}: ${res.error}`);
+        continue;
+      }
+      parentsLinked += 1;
+      const entry = byEmail.get(parent.email) ?? { name: parent.name, children: [] };
+      entry.children.push(childName);
+      byEmail.set(parent.email, entry);
+    }
+
+    for (const [email, p] of byEmail) {
+      const sent = await sendParentWelcomeEmail({
+        to: email,
+        parentName: p.name,
+        childNames: p.children,
+        schoolName,
+      });
+      if (sent) emailsSent += 1;
+      else notEmailed.push(email);
+    }
+  }
+
   return jsonResponse(
     {
       data: {
         created: toInsert.length,
         skipped,
         unmatchedRoutes: [...unmatchedSet],
+        duplicates,
+        notLocated: toInsert.filter((r) => r.pickup_lat === null).map((r) => r.name),
+        parentsLinked,
+        parentErrors,
+        emailsSent,
+        notEmailed,
       },
       message: 'Bulk import complete',
     },
@@ -693,7 +927,7 @@ async function handleInviteParent(
 ): Promise<Response> {
   const auth = await authenticate(req);
   if (!auth.ok) return auth.response;
-  const { supabase } = auth;
+  const { supabase, schoolId } = auth;
 
   const parseResult = inviteParentSchema.safeParse(body);
   if (!parseResult.success) {
@@ -709,9 +943,10 @@ async function handleInviteParent(
 
   const { studentId, parentEmail, parentName } = parseResult.data;
 
+  // RLS scopes this read to the admin's school.
   const { data: student, error: studentError } = await supabase
     .from('students')
-    .select('id')
+    .select('id, name')
     .eq('id', studentId)
     .single();
 
@@ -725,89 +960,33 @@ async function handleInviteParent(
     );
   }
 
-  const serviceSupabase = createClient(
-    Deno.env.get('SUPABASE_URL')!,
-    JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS')!)['default'],
-  );
-
-  let parentId: string;
-  let isNewUser: boolean;
-
-  // Parents are created already-confirmed (not invited). The parent app is a
-  // code-login PWA, so an invite / email-confirmation LINK is useless — it
-  // opens in a browser tab, not the installed app — and, worse, leaves the
-  // account unconfirmed, which makes signInWithOtp send a "Confirm signup"
-  // link instead of the 6-digit login code. A confirmed account takes the
-  // Magic Link / OTP code path straight away. No email is sent here; the
-  // parent just opens the app and signs in with their email.
-  const createResult = await serviceSupabase.auth.admin.createUser({
-    email: parentEmail,
-    email_confirm: true,
-    user_metadata: { name: parentName ?? parentEmail },
-  });
-
-  if (createResult.error) {
-    const message = createResult.error.message ?? '';
-    if (message.includes('already been registered')) {
-      const linkResult = await serviceSupabase.auth.admin.generateLink({
-        type: 'magiclink',
-        email: parentEmail,
-      });
-
-      if (linkResult.error || !linkResult.data.user) {
-        return jsonResponse(
-          { error: 'Failed to invite parent', statusCode: 500 },
-          500,
-        );
-      }
-
-      parentId = linkResult.data.user.id;
-      isNewUser = false;
-
-      if (parentName) {
-        await serviceSupabase
-          .from('profiles')
-          .update({ name: parentName })
-          .eq('id', parentId)
-          .eq('name', parentEmail);
-      }
-    } else {
-      return jsonResponse(
-        { error: 'Failed to invite parent', statusCode: 500 },
-        500,
-      );
-    }
-  } else {
-    if (!createResult.data.user) {
-      return jsonResponse(
-        { error: 'Failed to invite parent', statusCode: 500 },
-        500,
-      );
-    }
-    parentId = createResult.data.user.id;
-    isNewUser = true;
+  const email = parentEmail.trim().toLowerCase();
+  const res = await linkParent(serviceClient(), studentId, email, parentName);
+  if (!res.ok) {
+    return jsonResponse({ error: res.error, statusCode: 400 }, 400);
   }
 
-  const { error: linkError } = await serviceSupabase
-    .from('student_parents')
-    .insert({ student_id: studentId, parent_id: parentId });
-
-  if (linkError && linkError.code !== '23505') {
-    return jsonResponse(
-      { error: 'Failed to link parent to student', statusCode: 500 },
-      500,
-    );
+  // Email only on a NEW link — re-adding an already-linked parent is a no-op.
+  let emailSent = false;
+  if (res.newlyLinked) {
+    emailSent = await sendParentWelcomeEmail({
+      to: email,
+      parentName,
+      childNames: [(student as { name: string }).name],
+      schoolName: await loadSchoolName(supabase, schoolId),
+    });
   }
 
   return jsonResponse(
     {
       data: {
-        parentId,
-        email: parentEmail,
+        parentId: res.parentId,
+        email,
         studentId,
-        isNewUser,
+        isNewUser: res.isNewUser,
+        emailSent,
       },
-      message: 'Parent invited',
+      message: 'Parent added',
     },
     200,
   );

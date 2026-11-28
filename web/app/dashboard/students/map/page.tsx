@@ -9,6 +9,7 @@ import { createClient } from '@/lib/supabase';
 import { OSM_STYLE } from '@/lib/osm';
 import { mapboxSuggest, geocodeAddress } from '@/lib/mapbox-geocode';
 import { haversineDistance } from '../../../../../shared/geo';
+import { parseStudentCsv, validateStudentRows } from '@/lib/student-csv';
 
 /* ── types ─────────────────────────────────────────────────── */
 
@@ -96,6 +97,7 @@ export default function StudentMapPage() {
   const [batchProgress, setBatchProgress] = useState({ done: 0, total: 0 });
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [csvNotice, setCsvNotice] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(true);
 
@@ -496,47 +498,67 @@ export default function StudentMapPage() {
 
   /* ── CSV upload ── */
   function handleCsvFile(file: File) {
+    setCsvNotice(null);
     const reader = new FileReader();
     reader.onload = async () => {
-      const text = String(reader.result ?? '');
-      const routeByName = new Map(routes.map(r => [r.name.toLowerCase().trim(), r.id]));
-      const parsed: { name: string; className: string; address: string; routeId: string }[] = [];
-
-      for (const raw of text.split(/\r?\n/)) {
-        const line = raw.trim();
-        if (!line || /^name[,\t]/i.test(line)) continue;
-        const parts = line.split(',').map(f => f.trim().replace(/^"|"$/g, ''));
-        const [name, className, address, routeName] = parts;
-        if (!name || !address) continue;
-        const resolvedRouteId = routeByName.get((routeName ?? '').toLowerCase().trim()) ?? selectedRouteId;
-        parsed.push({ name, className: className ?? '', address, routeId: resolvedRouteId });
+      // Same strict reader as Students → Bulk Import: header-based columns,
+      // real route names only (no silent fallback to the selected route),
+      // quoted addresses with commas, and students already in the school skipped.
+      const { rows, headerError } = parseStudentCsv(String(reader.result ?? ''));
+      if (headerError) { setCsvNotice(headerError); return; }
+      const { data: existingData } = await createClient()
+        .from('students').select('name, class_name').eq('is_active', true);
+      const existing = ((existingData ?? []) as { name: string; class_name: string }[])
+        .map(s => ({ name: s.name, className: s.class_name }));
+      const checked = validateStudentRows(rows, routes, existing);
+      const good = checked.filter(r => r.errors.length === 0);
+      const bad = checked.filter(r => r.errors.length > 0);
+      const notes: string[] = [];
+      if (bad.length) {
+        const sample = bad.slice(0, 3).map(r => `line ${r.line}: ${r.errors[0]}`).join('; ');
+        notes.push(`${bad.length} row${bad.length > 1 ? 's' : ''} skipped — ${sample}${bad.length > 3 ? '; …' : ''}.`);
       }
+      if (good.some(r => r.parentEmail)) {
+        notes.push('Parent columns are ignored here — use Students → Bulk Import to add parents too.');
+      }
+      if (good.length === 0) { setCsvNotice(notes.join(' ') || 'No student rows found.'); return; }
 
-      if (parsed.length === 0) return;
       setGeocodingBatch(true);
-      setBatchProgress({ done: 0, total: parsed.length });
+      setBatchProgress({ done: 0, total: good.length });
       const newStudents: MapStudent[] = [];
-      for (let i = 0; i < parsed.length; i++) {
+      const notFound: string[] = [];
+      for (let i = 0; i < good.length; i++) {
         await new Promise(r => setTimeout(r, 200));
-        const coords = await geocode(parsed[i].address);
+        const row = good[i];
+        const coords = await geocode(row.address);
         if (coords) {
           newStudents.push({
             id: `draft-${Date.now()}-${i}`,
-            name: parsed[i].name,
-            className: parsed[i].className,
-            address: parsed[i].address,
+            name: row.name,
+            className: row.className,
+            address: row.address,
             ...coords,
-            routeId: parsed[i].routeId,
-            tripType: 'BOTH',
+            routeId: row.routeId!,
+            tripType: row.tripType,
             isNew: true,
             saved: false,
             needsAttention: false,
           });
+        } else {
+          notFound.push(row.name);
         }
-        setBatchProgress({ done: i + 1, total: parsed.length });
+        setBatchProgress({ done: i + 1, total: good.length });
       }
       setStudents(prev => [...prev, ...newStudents]);
       setGeocodingBatch(false);
+      // Never drop a row silently: name the ones the map couldn't place.
+      if (notFound.length) {
+        notes.push(`Address not found for ${notFound.join(', ')} — add them with Add Student using a fuller address (street, area, Lagos).`);
+      }
+      if (newStudents.some(s => s.routeId !== selectedRouteId)) {
+        notes.push('Some rows belong to other routes; they are saved to their own route.');
+      }
+      setCsvNotice(notes.length ? notes.join(' ') : null);
     };
     reader.readAsText(file);
   }
@@ -858,8 +880,9 @@ export default function StudentMapPage() {
           ) : (
             <div className="flex flex-wrap items-center gap-3 sm:gap-4 px-3 sm:px-4 pb-3">
               <p className="text-[11px] text-sub">
-                CSV columns: <code className="bg-navy-light px-1 rounded text-navy font-mono">name, class, address, route</code>
-                {' '}— route name must match an existing route (falls back to selected)
+                CSV headings: <code className="bg-navy-light px-1 rounded text-navy font-mono">name, class, address, route</code>
+                {' '}(optional <code className="bg-navy-light px-1 rounded text-navy font-mono">trip</code>) — route must match a route name exactly.
+                {' '}Adding parents too? Use <Link href="/dashboard/students/import" className="underline">Bulk Import</Link>.
               </p>
               {geocodingBatch && (
                 <div className="flex items-center gap-2 flex-1 max-w-xs">
@@ -883,6 +906,7 @@ export default function StudentMapPage() {
                 />
               </label>
               {saveError && <p className="text-[11px] text-red">{saveError}</p>}
+              {csvNotice && <p className="w-full text-[11px] text-amber-dark">{csvNotice}</p>}
             </div>
           )
         )}

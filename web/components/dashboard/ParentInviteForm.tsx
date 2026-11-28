@@ -11,7 +11,7 @@ const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 const inviteEmailSchema = z.string().email('Enter a valid email address');
 
 type ParentMatch = { id: string; name: string; email: string; studentCount: number };
-type InvitedEntry = { email: string; isNewUser: boolean };
+type InvitedEntry = { email: string; isNewUser: boolean; emailSent: boolean };
 
 function sanitizeForFilter(term: string) {
   return term.replace(/[,()%*]/g, '').trim();
@@ -85,7 +85,7 @@ export function ParentInviteForm({ studentId, onInvited }: { studentId: string; 
       });
       if (!response.ok) { const errorBody = await response.json().catch(() => null); setInviteError(errorBody?.error ?? 'Failed to add parent'); return; }
       const successBody = await response.json();
-      setInvitedParents((prev) => [...prev, { email: emailParse.data, isNewUser: successBody.data.isNewUser }]);
+      setInvitedParents((prev) => [...prev, { email: emailParse.data, isNewUser: successBody.data.isNewUser, emailSent: !!successBody.data.emailSent }]);
       clearSelection();
       onInvited?.();
     } finally {
@@ -142,7 +142,7 @@ export function ParentInviteForm({ studentId, onInvited }: { studentId: string; 
 
         {selectedParent ? (
           <p className="text-[12px] text-sub">
-            Linking an existing parent — no new invitation email will be sent.
+            Linking an existing parent — they'll get an email saying this child was added.
           </p>
         ) : (
           <div>
@@ -162,7 +162,11 @@ export function ParentInviteForm({ studentId, onInvited }: { studentId: string; 
             <div key={parent.email} className="flex items-center gap-2 rounded-[var(--radius-btn)] border border-rule px-3 py-2 text-sm text-ink">
               <span className="text-green">&#10003;</span>
               {parent.email}
-              <span className="text-[12px] text-sub">— {parent.isNewUser ? 'invitation sent' : 'linked, already has access'}</span>
+              <span className="text-[12px] text-sub">
+                — {parent.emailSent
+                  ? 'added, welcome email sent'
+                  : 'added — email not sent; ask them to sign in at app.busbuzz.com.ng with this email'}
+              </span>
             </div>
           ))}
         </div>

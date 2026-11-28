@@ -1,102 +1,102 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Download } from 'lucide-react';
+import { Download, CheckCircle2, AlertCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
+import {
+  buildTemplate,
+  parseStudentCsv,
+  validateStudentRows,
+  type CheckedRow,
+  type StudentCsvRow,
+} from '@/lib/student-csv';
 
-type ParsedRow = { name: string; className: string; pickupAddress: string; routeName: string };
-type ImportResult = { created: number; skipped: number; unmatchedRoutes: string[] };
+type ImportResult = {
+  created: number;
+  skipped: number;
+  unmatchedRoutes: string[];
+  duplicates?: string[];
+  notLocated?: string[];
+  parentsLinked?: number;
+  parentErrors?: string[];
+  emailsSent?: number;
+  notEmailed?: string[];
+};
 
-const CSV_TEMPLATE = `name,class,address,route
-Chidi Okafor,JSS1,14 Awolowo Road Ikoyi Lagos,Morning Route A
-Amina Bello,SS2,5 Broad Street Lagos Island,Afternoon Route B`;
+const TRIP_LABEL = { MORNING: 'Morning', AFTERNOON: 'Afternoon', BOTH: 'Both' } as const;
 
-const HEADERS = ['Name', 'Class', 'Address', 'Route'];
-
-// Splits one CSV line into fields per RFC 4180: a quoted field can contain
-// commas (and escaped "" for a literal quote) without ending the field. A
-// naive line.split(',') breaks the moment an address like "54 Foo St, Lagos"
-// appears, since every comma — quoted or not — becomes a field boundary.
-function splitCsvLine(line: string): string[] {
-  const fields: string[] = [];
-  let current = '';
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i];
-    if (inQuotes) {
-      if (char === '"') {
-        if (line[i + 1] === '"') { current += '"'; i++; }
-        else inQuotes = false;
-      } else {
-        current += char;
-      }
-    } else if (char === '"') {
-      inQuotes = true;
-    } else if (char === ',') {
-      fields.push(current.trim());
-      current = '';
-    } else {
-      current += char;
-    }
-  }
-  fields.push(current.trim());
-  return fields;
-}
-
-function parseCsv(text: string): { rows: ParsedRow[]; warning: boolean } {
-  const lines = text.split(/\r?\n/);
-  const rows: ParsedRow[] = [];
-  let warning = false;
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    // Skip header row (flexible matching)
-    if (/^name[,\t]/i.test(line)) continue;
-    const fields = splitCsvLine(line);
-    if (fields.length < 3) { warning = true; continue; }
-    const [name, className, pickupAddress, ...rest] = fields;
-    // A route name is never expected to itself contain a comma, so unlike the
-    // address field it doesn't need quoting — but if there were extra columns
-    // beyond the 4 expected, still join them rather than silently drop data.
-    const routeName = rest.join(', ').trim();
-    if (!name || !className) { warning = true; continue; }
-    rows.push({ name, className, pickupAddress: pickupAddress ?? '', routeName: routeName ?? '' });
-  }
-  return { rows, warning };
-}
-
-function downloadTemplate() {
-  const blob = new Blob([CSV_TEMPLATE], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'busbuzz-students-template.csv';
-  a.click();
-  URL.revokeObjectURL(url);
-}
+const COLUMN_GUIDE: { col: string; required: boolean; help: string }[] = [
+  { col: 'name', required: true, help: "Student's full name" },
+  { col: 'class', required: true, help: 'e.g. JSS1, Primary 4' },
+  { col: 'address', required: true, help: 'Full pickup address — street, area, Lagos' },
+  { col: 'route', required: true, help: 'Exactly as named under Routes' },
+  { col: 'trip', required: false, help: 'morning, afternoon or both (blank = both)' },
+  { col: 'parent_name', required: false, help: 'With parent_email — gets a welcome email' },
+  { col: 'parent_email', required: false, help: 'One parent per row; same email links siblings' },
+];
 
 export default function BulkImportStudentsPage() {
   const dropId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [parsedRows, setParsedRows] = useState<ParsedRow[]>([]);
-  const [parseWarning, setParseWarning] = useState(false);
+  const [routes, setRoutes] = useState<{ id: string; name: string }[]>([]);
+  const [existing, setExisting] = useState<{ name: string; className: string }[]>([]);
+  const [contextReady, setContextReady] = useState(false);
+  const [rawRows, setRawRows] = useState<StudentCsvRow[]>([]);
+  const [headerError, setHeaderError] = useState<string | null>(null);
+  const [ignoredColumns, setIgnoredColumns] = useState<string[]>([]);
   const [fileName, setFileName] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [showOnlyProblems, setShowOnlyProblems] = useState(false);
+
+  // The school's routes and current students — the preview checks against both.
+  useEffect(() => {
+    (async () => {
+      const supabase = createClient();
+      const [{ data: routeData }, { data: studentData }] = await Promise.all([
+        supabase.from('routes').select('id, name').order('name'),
+        supabase.from('students').select('name, class_name').eq('is_active', true),
+      ]);
+      setRoutes((routeData ?? []) as { id: string; name: string }[]);
+      setExisting(((studentData ?? []) as { name: string; class_name: string }[])
+        .map((s) => ({ name: s.name, className: s.class_name })));
+      setContextReady(true);
+    })();
+  }, []);
+
+  const checked: CheckedRow[] = useMemo(
+    () => (contextReady ? validateStudentRows(rawRows, routes, existing) : []),
+    [rawRows, routes, existing, contextReady],
+  );
+  const ready = checked.filter((r) => r.errors.length === 0);
+  const problems = checked.filter((r) => r.errors.length > 0);
+  const withParent = ready.filter((r) => r.parentEmail).length;
+  const visible = showOnlyProblems ? problems : checked;
+
+  function downloadTemplate() {
+    const blob = new Blob(['﻿' + buildTemplate(routes.map((r) => r.name))], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'busbuzz-students-template.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   function readFile(file: File) {
     const reader = new FileReader();
     reader.onload = () => {
-      const text = String(reader.result ?? '');
-      const { rows, warning } = parseCsv(text);
-      setParsedRows(rows);
-      setParseWarning(warning);
+      const { rows, headerError: err, ignoredColumns: ignored } = parseStudentCsv(String(reader.result ?? ''));
+      setIgnoredColumns(ignored);
+      setRawRows(rows);
+      setHeaderError(err ?? (rows.length === 0 ? 'No student rows found under the headings.' : null));
       setFileName(file.name);
       setResult(null);
       setImportError(null);
+      setShowOnlyProblems(false);
     };
     reader.readAsText(file);
   }
@@ -114,8 +114,8 @@ export default function BulkImportStudentsPage() {
   }
 
   function handleCancel() {
-    setParsedRows([]);
-    setParseWarning(false);
+    setRawRows([]);
+    setHeaderError(null);
     setFileName(null);
     setResult(null);
     setImportError(null);
@@ -123,6 +123,11 @@ export default function BulkImportStudentsPage() {
   }
 
   async function handleImport() {
+    if (ready.length === 0) return;
+    if (ready.length > 500) {
+      setImportError(`That's ${ready.length} students — import at most 500 at a time. Split the file into smaller ones.`);
+      return;
+    }
     setIsImporting(true);
     setImportError(null);
     try {
@@ -138,11 +143,14 @@ export default function BulkImportStudentsPage() {
         },
         body: JSON.stringify({
           action: 'bulk',
-          students: parsedRows.map((r) => ({
+          students: ready.map((r) => ({
             name: r.name,
             className: r.className,
-            pickupAddress: r.pickupAddress || undefined,
+            pickupAddress: r.address,
             routeName: r.routeName,
+            tripType: r.tripType,
+            parentName: r.parentEmail ? r.parentName : undefined,
+            parentEmail: r.parentEmail || undefined,
           })),
         }),
       });
@@ -158,40 +166,50 @@ export default function BulkImportStudentsPage() {
     }
   }
 
-  const previewRows = parsedRows.slice(0, 10);
-  const extraRowCount = parsedRows.length - previewRows.length;
+  const hasFile = rawRows.length > 0 || !!headerError;
 
   return (
     <div className="max-w-[1200px] mx-auto">
-      <div className="mb-6 flex items-start justify-between">
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-heading font-bold text-[28px] tracking-tight text-ink">Bulk Import Students</h1>
-          <p className="text-sm text-sub mt-1">Import multiple students from a CSV file</p>
+          <p className="text-sm text-sub mt-1">Add many students (and their parents) from one spreadsheet</p>
         </div>
         <button
           type="button"
           onClick={downloadTemplate}
-          className="flex items-center gap-2 rounded-[var(--radius-btn)] border border-rule px-4 py-2.5 text-sm font-medium text-ink hover:bg-canvas transition-colors duration-150 active:scale-95"
+          disabled={!contextReady}
+          className="flex items-center gap-2 rounded-[var(--radius-btn)] border border-rule px-4 py-2.5 text-sm font-medium text-ink hover:bg-canvas disabled:opacity-60 transition-colors duration-150 active:scale-95"
         >
           <Download size={15} strokeWidth={2} />
           Download Template
         </button>
       </div>
 
-      <div className="mx-auto max-w-2xl bg-surface shadow-[var(--shadow-card)] rounded-[var(--radius-card)] p-6">
+      <div className="mx-auto max-w-4xl bg-surface shadow-[var(--shadow-card)] rounded-[var(--radius-card)] p-6">
         {/* Format guide */}
         <div className="rounded-[var(--radius-btn)] bg-navy-light border border-navy/10 px-4 py-3">
-          <p className="text-[12px] font-semibold text-navy mb-1.5">CSV columns (in order)</p>
-          <div className="flex gap-4">
-            {['name', 'class', 'address', 'route'].map((col) => (
-              <code key={col} className="text-[12px] text-navy font-mono bg-navy/10 rounded px-1.5 py-0.5">
-                {col}
-              </code>
+          <p className="text-[12px] font-semibold text-navy mb-2">Columns — first row must be these headings (any order)</p>
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5">
+            {COLUMN_GUIDE.map(({ col, required, help }) => (
+              <div key={col} className="flex items-baseline gap-2 min-w-0">
+                <dt>
+                  <code className="text-[12px] text-navy font-mono bg-navy/10 rounded px-1.5 py-0.5">{col}</code>
+                </dt>
+                <dd className="text-[11px] text-sub truncate">
+                  {required ? <span className="font-semibold text-navy">required · </span> : 'optional · '}
+                  {help}
+                </dd>
+              </div>
             ))}
-          </div>
-          <p className="text-[11px] text-sub mt-2">
-            Route must exactly match a route name in your school. Address is optional — it helps for future stop auto-assignment.
-            If an address contains a comma, wrap it in quotes, e.g. <span className="font-mono">&quot;54 Alabi St, Bucknor, Lagos&quot;</span>.
+          </dl>
+          <p className="text-[11px] text-sub mt-2.5">
+            {contextReady && routes.length > 0 ? (
+              <>Your routes: <span className="font-medium text-ink">{routes.map((r) => r.name).join(' · ')}</span>. </>
+            ) : contextReady ? (
+              <span className="font-medium text-red">You have no routes yet — create routes before importing. </span>
+            ) : null}
+            Save from Excel or Google Sheets as <span className="font-medium">CSV</span>. Students already in BusBuzz are skipped, so re-uploading a file is safe.
           </p>
         </div>
 
@@ -202,13 +220,32 @@ export default function BulkImportStudentsPage() {
         {result ? (
           <div className="mt-5 flex flex-col gap-3">
             <div className="rounded-[var(--radius-btn)] bg-green-bg border border-green/20 text-green text-sm px-4 py-3">
-              {result.created} {result.created === 1 ? 'student' : 'students'} imported successfully.
+              {result.created} {result.created === 1 ? 'student' : 'students'} imported.
+              {!!result.parentsLinked && ` ${result.parentsLinked} parent ${result.parentsLinked === 1 ? 'link' : 'links'} created`}
+              {!!result.emailsSent && `, ${result.emailsSent} welcome ${result.emailsSent === 1 ? 'email' : 'emails'} sent`}
+              {!!result.parentsLinked && '.'}
             </div>
-            {result.skipped > 0 && (
-              <div className="rounded-[var(--radius-btn)] bg-amber-light border border-amber/30 text-amber-dark text-sm px-4 py-3">
-                {result.skipped} {result.skipped === 1 ? 'row' : 'rows'} skipped — route name not found:{' '}
-                <span className="font-medium">{result.unmatchedRoutes.join(', ')}</span>
-              </div>
+            {!!result.notLocated?.length && (
+              <Notice tone="amber">
+                Couldn&apos;t find these addresses on the map — open <b>Student Map</b> and drag their pin into place:{' '}
+                {result.notLocated.join(', ')}
+              </Notice>
+            )}
+            {!!result.notEmailed?.length && (
+              <Notice tone="amber">
+                Linked, but the welcome email couldn&apos;t be sent to {result.notEmailed.join(', ')}. Ask them to sign in at
+                {' '}<b>app.busbuzz.com.ng</b> with that email.
+              </Notice>
+            )}
+            {!!result.parentErrors?.length && (
+              <Notice tone="red">Parents not added: {result.parentErrors.join(' · ')}</Notice>
+            )}
+            {(result.unmatchedRoutes.length > 0 || !!result.duplicates?.length) && (
+              <Notice tone="amber">
+                {result.skipped} skipped
+                {result.unmatchedRoutes.length > 0 && <> — route not found: {result.unmatchedRoutes.join(', ')}</>}
+                {!!result.duplicates?.length && <> — already in BusBuzz: {result.duplicates.join(', ')}</>}
+              </Notice>
             )}
             <Link
               href="/dashboard/students?imported=1"
@@ -217,7 +254,7 @@ export default function BulkImportStudentsPage() {
               Back to Students
             </Link>
           </div>
-        ) : parsedRows.length === 0 ? (
+        ) : !hasFile ? (
           <label
             htmlFor={dropId}
             onDrop={handleDrop}
@@ -244,41 +281,79 @@ export default function BulkImportStudentsPage() {
               </p>
             )}
 
-            {parseWarning && (
-              <div className="rounded-[var(--radius-btn)] bg-amber-light border border-amber/30 text-amber-dark text-sm px-4 py-3">
-                Some rows were skipped — each row needs at least name, class, and route.
-              </div>
+            {headerError ? (
+              <Notice tone="red">{headerError}</Notice>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+                  <span className="flex items-center gap-1.5 text-green font-medium">
+                    <CheckCircle2 size={16} /> {ready.length} ready to import
+                    {withParent > 0 && <span className="text-sub font-normal">({withParent} with a parent)</span>}
+                  </span>
+                  {problems.length > 0 && (
+                    <>
+                      <span className="flex items-center gap-1.5 text-red font-medium">
+                        <AlertCircle size={16} /> {problems.length} {problems.length === 1 ? 'row needs' : 'rows need'} fixing
+                      </span>
+                      <label className="flex items-center gap-1.5 text-[12px] text-sub cursor-pointer">
+                        <input type="checkbox" checked={showOnlyProblems} onChange={(e) => setShowOnlyProblems(e.target.checked)} />
+                        Show only problems
+                      </label>
+                    </>
+                  )}
+                </div>
+                {ignoredColumns.length > 0 && (
+                  <p className="text-[12px] text-sub -mt-2">
+                    Ignored column{ignoredColumns.length > 1 ? 's' : ''} (not used by BusBuzz):{' '}
+                    <span className="font-medium text-ink">{ignoredColumns.join(', ')}</span>
+                  </p>
+                )}
+                {problems.length > 0 && (
+                  <p className="text-[12px] text-sub -mt-2">
+                    Rows with problems are left out. Fix them in your spreadsheet and upload again — students already imported will be skipped automatically.
+                  </p>
+                )}
+
+                <div className="rounded-[var(--radius-card)] border border-rule overflow-auto max-h-[60vh]">
+                  <table className="w-full min-w-[820px] text-left text-sm">
+                    <thead className="sticky top-0 z-[1]">
+                      <tr className="bg-canvas border-b border-rule">
+                        {['Line', 'Name', 'Class', 'Address', 'Route', 'Trip', 'Parent', 'Status'].map((h) => (
+                          <th key={h} className="px-3 py-2.5 text-[11px] font-semibold text-sub uppercase tracking-widest whitespace-nowrap">{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visible.map((row) => {
+                        const bad = row.errors.length > 0;
+                        return (
+                          <tr key={row.line} className={`border-b border-rule last:border-0 align-top ${bad ? 'bg-red-bg/40' : 'bg-surface'}`}>
+                            <td className="px-3 py-2 text-[12px] text-sub font-mono">{row.line}</td>
+                            <td className="px-3 py-2 text-[13px] text-ink">{row.name || '—'}</td>
+                            <td className="px-3 py-2 text-[13px] text-ink">{row.className || '—'}</td>
+                            <td className="px-3 py-2 text-[13px] text-sub max-w-[220px]">{row.address || '—'}</td>
+                            <td className="px-3 py-2 text-[13px] text-ink">{row.routeName || '—'}</td>
+                            <td className="px-3 py-2 text-[13px] text-ink">{TRIP_LABEL[row.tripType]}</td>
+                            <td className="px-3 py-2 text-[12px] text-sub max-w-[180px]">
+                              {row.parentEmail ? (<>{row.parentName}<br />{row.parentEmail}</>) : '—'}
+                            </td>
+                            <td className="px-3 py-2 text-[12px]">
+                              {bad ? (
+                                <ul className="text-red flex flex-col gap-0.5">
+                                  {row.errors.map((e) => <li key={e}>{e}</li>)}
+                                </ul>
+                              ) : (
+                                <span className="text-green font-medium">Ready</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
-
-            <div className="bg-surface shadow-[var(--shadow-card)] rounded-[var(--radius-card)] overflow-x-auto">
-              <table className="w-full min-w-[600px] text-left text-sm">
-                <thead>
-                  <tr className="bg-canvas border-b border-rule">
-                    {HEADERS.map((h) => (
-                      <th key={h} className="px-4 py-2.5 text-[11px] font-semibold text-sub uppercase tracking-widest">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {previewRows.map((row, index) => (
-                    <tr key={`${row.name}-${index}`} className="border-b border-rule last:border-0 bg-surface hover:bg-canvas/60 transition-colors duration-100">
-                      <td className="px-4 py-2.5 text-[14px] text-ink">{row.name}</td>
-                      <td className="px-4 py-2.5 text-[14px] text-ink">{row.className}</td>
-                      <td className="px-4 py-2.5 text-[14px] text-sub">{row.pickupAddress || <span className="italic">—</span>}</td>
-                      <td className="px-4 py-2.5 text-[14px] text-ink">{row.routeName}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {extraRowCount > 0 && (
-              <p className="text-xs text-sub">+ {extraRowCount} more {extraRowCount === 1 ? 'row' : 'rows'}</p>
-            )}
-
-            <p className="text-sm font-medium text-ink">
-              Ready to import {parsedRows.length} {parsedRows.length === 1 ? 'student' : 'students'}
-            </p>
 
             <div className="flex justify-end gap-3">
               <button
@@ -286,20 +361,31 @@ export default function BulkImportStudentsPage() {
                 onClick={handleCancel}
                 className="rounded-[var(--radius-btn)] border border-rule px-4 py-2.5 text-sm font-medium text-sub hover:bg-canvas transition-colors duration-150 active:scale-95"
               >
-                Cancel
+                {headerError ? 'Choose another file' : 'Cancel'}
               </button>
-              <button
-                type="button"
-                onClick={handleImport}
-                disabled={isImporting}
-                className="rounded-[var(--radius-btn)] bg-amber px-4 py-2.5 text-sm font-semibold text-navy hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 active:scale-95 transition-all duration-150"
-              >
-                {isImporting ? 'Importing…' : `Import ${parsedRows.length} Students`}
-              </button>
+              {!headerError && (
+                <button
+                  type="button"
+                  onClick={handleImport}
+                  disabled={isImporting || ready.length === 0}
+                  className="rounded-[var(--radius-btn)] bg-amber px-4 py-2.5 text-sm font-semibold text-navy hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 active:scale-95 transition-all duration-150"
+                >
+                  {isImporting
+                    ? 'Importing… (finding addresses on the map)'
+                    : `Import ${ready.length} ${ready.length === 1 ? 'Student' : 'Students'}`}
+                </button>
+              )}
             </div>
           </div>
         )}
       </div>
     </div>
   );
+}
+
+function Notice({ tone, children }: { tone: 'amber' | 'red'; children: React.ReactNode }) {
+  const cls = tone === 'red'
+    ? 'bg-red-bg border-red/30 text-red'
+    : 'bg-amber-light border-amber/30 text-amber-dark';
+  return <div className={`rounded-[var(--radius-btn)] border text-sm px-4 py-3 ${cls}`}>{children}</div>;
 }

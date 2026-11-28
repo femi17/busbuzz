@@ -209,12 +209,23 @@ export const startTripSchema = z.object({
 
 // ----- Bulk import student schema -----
 
-export const bulkImportStudentRowSchema = z.object({
-  name: z.string().min(1).max(200),
-  className: z.string().min(1).max(100),
-  pickupAddress: z.string().max(500).optional(),
-  routeName: z.string().min(1).max(200),
-});
+export const bulkImportStudentRowSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    className: z.string().trim().min(1).max(100),
+    // Required: without an address the student gets no map pin and no stop,
+    // so the bus never stops for them.
+    pickupAddress: z.string().trim().min(1).max(500),
+    routeName: z.string().trim().min(1).max(200),
+    tripType: z.enum(['MORNING', 'AFTERNOON', 'BOTH']).default('BOTH'),
+    // Optional parent — both or neither.
+    parentName: z.string().trim().min(1).max(200).optional(),
+    parentEmail: z.string().trim().toLowerCase().email().optional(),
+  })
+  .refine((r) => !!r.parentName === !!r.parentEmail, {
+    message: 'Parent name and parent email go together',
+    path: ['parentEmail'],
+  });
 
 export const bulkImportStudentSchema = z.object({
   action: z.literal('bulk'),
@@ -227,7 +238,8 @@ export const inviteParentSchema = z.object({
   action: z.literal('invite-parent'),
   studentId: z.string().uuid(),
   parentEmail: z.string().email(),
-  parentName: z.string().min(1).max(200).optional(),
+  // Required in the dashboard; optional here only so older clients still work.
+  parentName: z.string().trim().min(1).max(200).optional(),
 });
 
 // ----- Geofence check schema -----
