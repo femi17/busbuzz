@@ -260,7 +260,7 @@ export default function StudentMapPage() {
                 // Persist so we don't geocode again next time — this was
                 // previously fire-and-forget with the result never checked,
                 // so a failed write here was invisible and silently caused
-                // the same address to be re-geocoded (wasting Google Maps
+                // the same address to be re-geocoded (wasting Mapbox geocoding
                 // API calls) on every future page load.
                 supabase
                   .from('students')
@@ -816,7 +816,7 @@ export default function StudentMapPage() {
                 className="w-full sm:w-[100px] shrink-0 rounded-[var(--radius-btn)] border border-rule px-3 py-2 text-sm text-ink placeholder:text-sub focus:border-amber focus:outline-none focus:ring-1 focus:ring-amber"
               />
 
-              {/* Address input with Google Places suggestions */}
+              {/* Address input with Mapbox geocoding suggestions */}
               <div className="relative flex-1 min-w-0">
                 <input
                   type="text"

@@ -81,7 +81,7 @@ export default function PrivacyPage() {
           items={[
             'With the child’s school, which controls its own students’ records.',
             'With a parent, who can see only their own linked child’s bus and updates — access is enforced at the database level so families cannot see one another’s data.',
-            'With the service providers that power BusBuzz: our cloud database and authentication host (Supabase), the push-notification service (Expo), mapping (Google Maps), and our email provider. These providers process data on our behalf under their own safeguards.',
+            'With the service providers that power BusBuzz: our cloud database and authentication host (Supabase), the push-notification service (Expo), mapping and address lookup (OpenStreetMap and Mapbox), and our email provider. These providers process data on our behalf under their own safeguards.',
             'Where we are required to by law, or to protect the safety and rights of users.',
           ]}
         />
