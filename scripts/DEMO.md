@@ -24,7 +24,12 @@ node scripts/demo-simulate.mjs --loop     # keep looping (always-moving demo)
 node scripts/demo-simulate.mjs --bus=1    # a single bus
 node scripts/demo-simulate.mjs --speed=3  # faster (bigger steps) — good for rehearsals
 
-# 3. Remove everything when done (keeps any real parent accounts)
+# 3. Register a visitor's email as a parent of a demo child (repeat per visitor)
+node scripts/demo-add-parent.mjs head@school.com --name="Mrs Ade"   # → Tomiwa, bus 1
+node scripts/demo-add-parent.mjs head@school.com --bus=3              # first child on bus 3
+node scripts/demo-add-parent.mjs head@school.com --remove             # unlink
+
+# 4. Remove everything when done (keeps any real parent accounts)
 node scripts/demo-teardown.mjs
 ```
 
@@ -33,9 +38,10 @@ node scripts/demo-teardown.mjs
 1. `node scripts/demo-seed.mjs` — prints the admin login + the designated child.
 2. Log into the web dashboard as **demo-admin@busbuzz.ng** / **DemoBusBuzz2026!**
    → show Buses, Routes, Students, and **Live Map**.
-3. Open student **Tomiwa Adeyemi** (Ikotun Corridor) → **Add Parent** → enter the
-   owner's email. (This is the existing admin→parent link flow.)
-4. Owner opens **app.busbuzz.com.ng**, signs in with that email + the 6-digit OTP
+3. Link the visitor: `node scripts/demo-add-parent.mjs <their email>` (or live, in the
+   dashboard: Students → **Tomiwa Adeyemi** → **Add Parent** — same result).
+   Use a different email from the admin login — one account can't be both.
+4. Visitor opens **app.busbuzz.com.ng**, signs in with that email + the 6-digit OTP
    code, installs the PWA, and taps **Enable notifications**.
 5. `node scripts/demo-simulate.mjs --loop` → the 5 buses move on the admin Live
    Map; the owner watches Tomiwa's bus live and gets the push sequence:
