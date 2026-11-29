@@ -19,8 +19,7 @@ Run from the repo root. The scripts read `NEXT_PUBLIC_SUPABASE_URL`,
 node scripts/demo-seed.mjs
 
 # 2. Move the fleet (Ctrl+C ends trips cleanly)
-node scripts/demo-simulate.mjs            # one full run of all 5 buses
-node scripts/demo-simulate.mjs --loop     # keep looping (always-moving demo)
+node scripts/demo-simulate.mjs            # one run of all 5 buses; stops when they reach school
 node scripts/demo-simulate.mjs --bus=1    # a single bus
 node scripts/demo-simulate.mjs --speed=2  # 2x faster — good for rehearsals
 node scripts/demo-simulate.mjs --stop     # end any demo trips left running (closed terminal)
@@ -44,9 +43,11 @@ node scripts/demo-teardown.mjs
    Use a different email from the admin login — one account can't be both.
 4. Visitor opens **app.busbuzz.com.ng**, signs in with that email + the 6-digit OTP
    code, installs the PWA, and taps **Enable notifications**.
-5. `node scripts/demo-simulate.mjs --loop` → the 5 buses move on the admin Live
+5. `node scripts/demo-simulate.mjs` → the 5 buses move on the admin Live
    Map; the owner watches Tomiwa's bus live and gets the push sequence:
-   *on the way → stop is next → 5 minutes away → **bus has arrived** → run complete*.
+   *5 minutes away → **in your zone, get ready** → **the bus is here** → boarded → at school*.
+   The simulation ends once every bus reaches the school; run the command again
+   for another demo.
 
 ## Notes
 

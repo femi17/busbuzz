@@ -1,8 +1,7 @@
 // Move the demo fleet by driving the REAL BusBuzz pipeline — so the admin Live
 // Map and parent notifications behave exactly as they would in production.
 //
-//   node scripts/demo-simulate.mjs            # one full run of every bus
-//   node scripts/demo-simulate.mjs --loop     # keep looping (always-moving demo)
+//   node scripts/demo-simulate.mjs            # one full run of every bus, then stops
 //   node scripts/demo-simulate.mjs --bus=1    # a single bus
 //   node scripts/demo-simulate.mjs --speed=2  # 2x faster (rehearsals)
 //
@@ -33,7 +32,6 @@ const admin = createClient(url, serviceKey, {
 
 // ── Flags ────────────────────────────────────────────────────────────────
 const args = process.argv.slice(2);
-const LOOP = args.includes('--loop');
 const SPEED = Number((args.find((a) => a.startsWith('--speed=')) || '').split('=')[1]) || 1;
 const ONLY_BUS = Number((args.find((a) => a.startsWith('--bus=')) || '').split('=')[1]) || 0;
 
@@ -298,19 +296,18 @@ function stepMetres(metresLeft) {
   return (kmh / 3.6) * (TICK_MS / 1000);
 }
 
+// One run per bus: start → every stop → school gate → end trip. It never
+// restarts by itself; run the command again for another demo.
 async function runBus(route) {
   const token = await mintDriverToken(route.driver.email);
-  do {
-    const trip = await startTrip(route, token);
-    if (!trip) return;
-    active.set(trip.id, { token, name: route.name });
-    console.log(`▶ [${route.name}] trip started`);
-    await driveRoute(route, token, trip);
-    await callFn('end-trip', token, { tripId: trip.id });
-    active.delete(trip.id);
-    console.log(`■ [${route.name}] trip ended`);
-    if (LOOP && !stopping) await sleep(15000);
-  } while (LOOP && !stopping);
+  const trip = await startTrip(route, token);
+  if (!trip) return;
+  active.set(trip.id, { token, name: route.name });
+  console.log(`▶ [${route.name}] trip started`);
+  await driveRoute(route, token, trip);
+  await callFn('end-trip', token, { tripId: trip.id });
+  active.delete(trip.id);
+  console.log(`■ [${route.name}] arrived at school — trip ended`);
 }
 
 async function cleanup() {
@@ -358,12 +355,11 @@ async function main() {
   console.log(
     `Simulating ${routes.length} bus(es) at ~${CRUISE_KMH} km/h, ` +
       `${Math.round(DWELL_MS / 1000)}s at each stop` +
-      `${mapboxToken ? ', following roads' : ', straight lines (no Mapbox token)'}` +
-      `${LOOP ? ', looping' : ''}\n`,
+      `${mapboxToken ? ', following roads' : ', straight lines (no Mapbox token)'}\n`,
   );
   // Stagger departures so the fleet doesn't move in lockstep.
   await Promise.all(routes.map((r, i) => sleep(i * 7000).then(() => runBus(r))));
-  console.log('\nAll trips complete.');
+  console.log('\nAll buses are at school. Simulation finished — run the command again for another demo.');
   process.exit(0);
 }
 
