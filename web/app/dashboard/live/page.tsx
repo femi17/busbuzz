@@ -8,6 +8,7 @@ import { OSM_STYLE } from '@/lib/osm';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { LocationBroadcast } from '../../../../shared/types';
+import { createBusMarker, type BusMarker } from '@/lib/bus-marker';
 
 type ActiveTripMarker = {
   tripId: string;
@@ -36,10 +37,6 @@ type TripQueryRow = {
 
 const SIGNAL_LOST_THRESHOLD_MS = 90_000;
 const SIGNAL_CHECK_INTERVAL_MS = 10_000;
-const ANIMATION_DURATION_MS = 1000;
-
-const COLOR_NORMAL = '#F5A623';
-const COLOR_SIGNAL_LOST = '#9CA3AF';
 
 function single<T>(value: T | T[] | null): T | null {
   if (Array.isArray(value)) return value[0] ?? null;
@@ -74,33 +71,7 @@ function schoolIconUrl(): string {
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
-function busIconUrl(color: string): string {
-  const svg = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-      <circle cx="16" cy="16" r="15" fill="${color}" stroke="#fff" stroke-width="0" />
-      <g transform="translate(9,9)" stroke="#0F2044" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">
-        <rect x="0" y="2" width="14" height="9" rx="2" />
-        <path d="M0 7h14" />
-        <circle cx="3.5" cy="12.5" r="1.2" fill="#0F2044" stroke="none" />
-        <circle cx="10.5" cy="12.5" r="1.2" fill="#0F2044" stroke="none" />
-      </g>
-    </svg>`;
-  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
-}
-
 type LatLng = { lat: number; lng: number };
-
-// MapLibre markers are HTML elements — an <img> of the bus icon, recolored by
-// swapping its src on signal-lost.
-function busMarkerEl(color: string): HTMLImageElement {
-  const img = document.createElement('img');
-  img.src = busIconUrl(color);
-  img.width = 32;
-  img.height = 32;
-  img.style.cursor = 'pointer';
-  img.style.display = 'block';
-  return img;
-}
 
 function schoolMarkerEl(): HTMLImageElement {
   const img = document.createElement('img');
@@ -110,23 +81,6 @@ function schoolMarkerEl(): HTMLImageElement {
   img.style.cursor = 'pointer';
   img.style.display = 'block';
   return img;
-}
-
-function animateMarker(
-  marker: Marker,
-  from: LatLng,
-  to: LatLng,
-  duration: number,
-) {
-  const start = performance.now();
-  function step(now: number) {
-    const t = Math.min((now - start) / duration, 1);
-    const lat = from.lat + (to.lat - from.lat) * t;
-    const lng = from.lng + (to.lng - from.lng) * t;
-    marker.setLngLat([lng, lat]);
-    if (t < 1) requestAnimationFrame(step);
-  }
-  requestAnimationFrame(step);
 }
 
 export default function LiveMapPage() {
@@ -140,6 +94,9 @@ export default function LiveMapPage() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const glRef = useRef<any>(null);
   const markersRef = useRef<Map<string, Marker>>(new Map());
+  const busMarkersRef = useRef<Map<string, BusMarker>>(new Map());
+  // Bus the camera is following (set by clicking it in the list; a drag stops it).
+  const followBusIdRef = useRef<string | null>(null);
   const infoWindowsRef = useRef<Map<string, Popup>>(new Map());
   const channelsRef = useRef<Map<string, RealtimeChannel>>(new Map());
   const tripsRef = useRef<Map<string, ActiveTripMarker>>(new Map());
@@ -159,9 +116,10 @@ export default function LiveMapPage() {
   const updateMarkerVisual = useCallback((trip: ActiveTripMarker) => {
     const marker = markersRef.current.get(trip.busId);
     if (!marker) return;
-    (marker.getElement() as HTMLImageElement).src = busIconUrl(
-      trip.signalLost ? COLOR_SIGNAL_LOST : COLOR_NORMAL,
-    );
+    busMarkersRef.current.get(trip.busId)?.setStatus({
+      signalLost: trip.signalLost,
+      speedKmh: trip.signalLost ? null : trip.speed,
+    });
 
     const popup = infoWindowsRef.current.get(trip.busId);
     if (popup) {
@@ -186,6 +144,9 @@ export default function LiveMapPage() {
       marker.remove();
       markersRef.current.delete(busId);
     }
+    busMarkersRef.current.get(busId)?.destroy();
+    busMarkersRef.current.delete(busId);
+    if (followBusIdRef.current === busId) followBusIdRef.current = null;
     infoWindowsRef.current.delete(busId);
     const channel = channelsRef.current.get(busId);
     if (channel) {
@@ -193,6 +154,21 @@ export default function LiveMapPage() {
       channelsRef.current.delete(busId);
     }
     tripsRef.current.delete(tripId);
+  }, []);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const addBusMarker = useCallback((map: MapLibreMap, maplibregl: any, trip: ActiveTripMarker) => {
+    if (trip.lat === null || trip.lng === null) return;
+    const bus = createBusMarker(trip.plateNumber);
+    const popup = new maplibregl.Popup({ offset: 30, closeButton: false });
+    const marker = new maplibregl.Marker({ element: bus.element, anchor: 'center' })
+      .setLngLat([trip.lng, trip.lat])
+      .setPopup(popup)
+      .addTo(map) as Marker;
+    bus.attach(marker);
+    markersRef.current.set(trip.busId, marker);
+    busMarkersRef.current.set(trip.busId, bus);
+    infoWindowsRef.current.set(trip.busId, popup);
   }, []);
 
   const subscribeToTrip = useCallback(
@@ -206,10 +182,6 @@ export default function LiveMapPage() {
           const current = tripsRef.current.get(trip.tripId);
           if (!current) return;
 
-          const from: LatLng = {
-            lat: current.lat ?? payload.lat,
-            lng: current.lng ?? payload.lng,
-          };
           const to: LatLng = { lat: payload.lat, lng: payload.lng };
 
           const updated: ActiveTripMarker = {
@@ -226,17 +198,13 @@ export default function LiveMapPage() {
           const map = mapRef.current;
           const maplibregl = glRef.current;
           if (map && maplibregl) {
-            let marker = markersRef.current.get(trip.busId);
+            const marker = markersRef.current.get(trip.busId);
             if (!marker) {
-              const popup = new maplibregl.Popup({ offset: 20, closeButton: false });
-              marker = new maplibregl.Marker({ element: busMarkerEl(COLOR_NORMAL), anchor: 'center' })
-                .setLngLat([to.lng, to.lat])
-                .setPopup(popup)
-                .addTo(map) as Marker;
-              markersRef.current.set(trip.busId, marker);
-              infoWindowsRef.current.set(trip.busId, popup);
+              addBusMarker(map, maplibregl, updated);
             } else {
-              animateMarker(marker, from, to, ANIMATION_DURATION_MS);
+              busMarkersRef.current.get(trip.busId)?.glideTo([to.lng, to.lat], (pos) => {
+                if (followBusIdRef.current === trip.busId) mapRef.current?.setCenter(pos);
+              });
             }
           }
 
@@ -255,7 +223,7 @@ export default function LiveMapPage() {
 
       channelsRef.current.set(trip.busId, channel);
     },
-    [removeTripMarkerAndChannel, syncTripsState, updateMarkerVisual],
+    [addBusMarker, removeTripMarkerAndChannel, syncTripsState, updateMarkerVisual],
   );
 
   // Load the school's geocoded address — used as the map's starting point before any bus moves
@@ -314,18 +282,26 @@ export default function LiveMapPage() {
           .addTo(map);
       }
 
+      // Dragging the map hands the camera back to the admin.
+      map.on('dragstart', () => {
+        followBusIdRef.current = null;
+      });
+
       map.on('load', () => {
         if (!cancelled) setMapLoaded(true);
       });
     })();
 
     const markers = markersRef.current;
+    const busMarkers = busMarkersRef.current;
     const channels = channelsRef.current;
 
     return () => {
       cancelled = true;
       markers.forEach((marker) => marker.remove());
       markers.clear();
+      busMarkers.forEach((b) => b.destroy());
+      busMarkers.clear();
       channels.forEach((channel) => channel.unsubscribe());
       channels.clear();
       schoolMarkerRef.current?.remove();
@@ -434,17 +410,7 @@ export default function LiveMapPage() {
       if (!trip.hasLocation || trip.lat === null || trip.lng === null) return;
       if (markersRef.current.has(trip.busId)) return;
 
-      const popup = new maplibregl.Popup({ offset: 20, closeButton: false });
-      const marker = new maplibregl.Marker({
-        element: busMarkerEl(trip.signalLost ? COLOR_SIGNAL_LOST : COLOR_NORMAL),
-        anchor: 'center',
-      })
-        .setLngLat([trip.lng, trip.lat])
-        .setPopup(popup)
-        .addTo(map);
-
-      markersRef.current.set(trip.busId, marker);
-      infoWindowsRef.current.set(trip.busId, popup);
+      addBusMarker(map, maplibregl, trip);
       updateMarkerVisual(trip);
       subscribeToTrip(trip);
     });
@@ -489,7 +455,10 @@ export default function LiveMapPage() {
   const handleTripClick = useCallback((trip: ActiveTripMarker) => {
     const map = mapRef.current;
     if (!map || trip.lat === null || trip.lng === null) return;
-    map.easeTo({ center: [trip.lng, trip.lat], zoom: 15 });
+    // Follow this bus as it drives (until the admin drags the map).
+    followBusIdRef.current = trip.busId;
+    const pos = busMarkersRef.current.get(trip.busId)?.position() ?? [trip.lng, trip.lat];
+    map.easeTo({ center: pos, zoom: 15 });
   }, []);
 
   return (

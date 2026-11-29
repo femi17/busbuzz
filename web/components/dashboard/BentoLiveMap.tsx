@@ -5,6 +5,7 @@ import type { Map as MapLibreMap, Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { RotateCcw } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
+import { createBusMarker, type BusMarker } from '@/lib/bus-marker';
 import { OSM_STYLE } from '@/lib/osm';
 
 type ActiveBusPosition = {
@@ -14,6 +15,7 @@ type ActiveBusPosition = {
   lat: number;
   lng: number;
   lastUpdateTime: number;
+  speed: number | null;
 };
 
 function relativeTime(timestamp: number): string {
@@ -39,19 +41,6 @@ function schoolIconUrl(): string {
     </svg>`);
 }
 
-function busIconUrl(): string {
-  return svgIconUrl(`
-    <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-      <circle cx="16" cy="16" r="14" fill="#FFC900" />
-      <g transform="translate(9,9)" stroke="#0C1E3D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">
-        <rect x="0" y="2" width="14" height="9" rx="2" />
-        <path d="M0 7h14" />
-        <circle cx="3.5" cy="12.5" r="1.2" fill="#0C1E3D" stroke="none" />
-        <circle cx="10.5" cy="12.5" r="1.2" fill="#0C1E3D" stroke="none" />
-      </g>
-    </svg>`);
-}
-
 // MapLibre markers take an HTML element rather than Google's icon descriptor —
 // build an <img> from the same SVG data URL.
 function iconMarkerEl(url: string, size: number): HTMLImageElement {
@@ -65,6 +54,8 @@ function iconMarkerEl(url: string, size: number): HTMLImageElement {
 }
 
 const DEFAULT_CENTER: [number, number] = [3.3792, 6.5244]; // [lng, lat]
+// Driver phones ping every ~10s; refresh on the same beat so buses keep moving.
+const REFRESH_MS = 10_000;
 
 export function BentoLiveMap({
   schoolLat,
@@ -78,7 +69,7 @@ export function BentoLiveMap({
   const hasSchoolLocation = typeof schoolLat === 'number' && typeof schoolLng === 'number';
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
-  const markersRef = useRef<Marker[]>([]);
+  const markersRef = useRef<Map<string, { marker: Marker; bus: BusMarker; popup: import('maplibre-gl').Popup }>>(new Map());
   const [buses, setBuses] = useState<ActiveBusPosition[]>([]);
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
   const [relativeLabel, setRelativeLabel] = useState('');
@@ -111,7 +102,7 @@ export function BentoLiveMap({
         const supabase2 = createClient();
         const { data: location } = await supabase2
           .from('trip_locations')
-          .select('latitude, longitude, recorded_at')
+          .select('latitude, longitude, speed, recorded_at')
           .eq('trip_id', trip.id)
           .order('recorded_at', { ascending: false })
           .limit(1)
@@ -125,6 +116,7 @@ export function BentoLiveMap({
             lat: location.latitude,
             lng: location.longitude,
             lastUpdateTime: new Date(location.recorded_at).getTime(),
+            speed: location.speed ?? null,
           });
         }
       }),
@@ -180,8 +172,11 @@ export function BentoLiveMap({
 
     return () => {
       cancelled = true;
-      markersRef.current.forEach((m) => m.remove());
-      markersRef.current = [];
+      markersRef.current.forEach(({ marker, bus }) => {
+        bus.destroy();
+        marker.remove();
+      });
+      markersRef.current.clear();
       schoolMarker?.remove();
       mapRef.current?.remove();
       mapRef.current = null;
@@ -189,7 +184,8 @@ export function BentoLiveMap({
     };
   }, [hasSchoolLocation, schoolLat, schoolLng, schoolAddress]);
 
-  // Place markers when buses data changes
+  // Keep one gliding bus per vehicle: new fixes glide the existing marker
+  // rather than tearing every marker down and redrawing it.
   useEffect(() => {
     if (!mapReady || !mapRef.current) return;
     const map = mapRef.current;
@@ -199,22 +195,39 @@ export function BentoLiveMap({
       const maplibregl = (await import('maplibre-gl')).default;
       if (cancelled) return;
 
-      markersRef.current.forEach((m) => m.remove());
-      markersRef.current = [];
+      const live = new Set(buses.map((b) => b.busId));
+      for (const [busId, entry] of markersRef.current) {
+        if (!live.has(busId)) {
+          entry.bus.destroy();
+          entry.marker.remove();
+          markersRef.current.delete(busId);
+        }
+      }
 
       buses.forEach((bus) => {
-        const popup = new maplibregl.Popup({ offset: 20, closeButton: false }).setHTML(
-          `<div style="font-family: inherit; font-size: 12px; padding: 2px 0;">
+        const html = `<div style="font-family: inherit; font-size: 12px; padding: 2px 0;">
             <div style="font-weight: 700; color: #0A0A0A;">${bus.plateNumber}</div>
             <div style="color: #6B6B6B; margin-top: 2px;">${bus.routeName}</div>
             <div style="color: #6B6B6B; margin-top: 1px; font-size: 11px;">${relativeTime(bus.lastUpdateTime)}</div>
-          </div>`,
-        );
-        const marker = new maplibregl.Marker({ element: iconMarkerEl(busIconUrl(), 32) })
+          </div>`;
+        const existing = markersRef.current.get(bus.busId);
+        if (existing) {
+          existing.popup.setHTML(html);
+          existing.bus.setLabel(bus.plateNumber);
+          existing.bus.setStatus({ speedKmh: bus.speed });
+          const at = existing.bus.position();
+          if (!at || at[0] !== bus.lng || at[1] !== bus.lat) existing.bus.glideTo([bus.lng, bus.lat]);
+          return;
+        }
+        const popup = new maplibregl.Popup({ offset: 30, closeButton: false }).setHTML(html);
+        const busMarker = createBusMarker(bus.plateNumber);
+        const marker = new maplibregl.Marker({ element: busMarker.element, anchor: 'center' })
           .setLngLat([bus.lng, bus.lat])
           .setPopup(popup)
           .addTo(map);
-        markersRef.current.push(marker);
+        busMarker.attach(marker);
+        busMarker.setStatus({ speedKmh: bus.speed });
+        markersRef.current.set(bus.busId, { marker, bus: busMarker, popup });
       });
     })();
 
@@ -222,6 +235,12 @@ export function BentoLiveMap({
       cancelled = true;
     };
   }, [buses, mapReady]);
+
+  // Live: refresh positions on the driver app's ping cadence.
+  useEffect(() => {
+    const id = setInterval(loadBusPositions, REFRESH_MS);
+    return () => clearInterval(id);
+  }, [loadBusPositions]);
 
   // Relative time label update
   useEffect(() => {
@@ -268,7 +287,7 @@ export function BentoLiveMap({
           const supabase2 = createClient();
           const { data: location } = await supabase2
             .from('trip_locations')
-            .select('latitude, longitude, recorded_at')
+            .select('latitude, longitude, speed, recorded_at')
             .eq('trip_id', trip.id)
             .order('recorded_at', { ascending: false })
             .limit(1)
@@ -282,6 +301,7 @@ export function BentoLiveMap({
               lat: location.latitude,
               lng: location.longitude,
               lastUpdateTime: new Date(location.recorded_at).getTime(),
+              speed: location.speed ?? null,
             });
           }
         }),
