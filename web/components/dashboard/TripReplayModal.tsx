@@ -6,7 +6,7 @@ import { Play, Pause, X, RotateCcw, MapPin } from 'lucide-react';
 import type { Map as MapLibreMap, Marker, GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { createClient } from '@/lib/supabase';
-import { OSM_STYLE } from '@/lib/osm';
+import { OSM_STYLE, collapseAttribution } from '@/lib/osm';
 import type { TripReplayData, TripReplayPoint } from '../../../shared/types';
 
 const SPEEDS = [30, 60, 120, 300] as const; // playback multipliers (× real time)
@@ -177,6 +177,7 @@ export function TripReplayModal({
       });
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
       map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+      collapseAttribution(map);
       mapRef.current = map;
 
       const bounds = new maplibregl.LngLatBounds();

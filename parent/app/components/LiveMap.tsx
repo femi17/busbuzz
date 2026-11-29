@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Map as MapLibreMap, Marker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { OSM_STYLE } from "../../lib/osm";
+import { OSM_STYLE, collapseAttribution } from "../../lib/osm";
 import styles from "../track.module.css";
 
 type LngLat = [number, number];
@@ -113,6 +113,7 @@ export default function LiveMap({
       });
       // OSM tiles require visible attribution — compact so it stays out of the way.
       map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
+      collapseAttribution(map);
       mapRef.current = map;
 
       // The parent took over the camera — stop following until they ask again.

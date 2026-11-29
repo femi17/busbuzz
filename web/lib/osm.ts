@@ -23,3 +23,15 @@ export const OSM_STYLE: StyleSpecification = {
   },
   layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
 };
+
+/**
+ * MapLibre's compact attribution opens expanded on load. Start it collapsed
+ * to just the ⓘ icon — tapping it still shows the OSM credit, which keeps us
+ * within OSM's attribution policy without the text sitting over the map.
+ */
+export function collapseAttribution(map: import('maplibre-gl').Map): void {
+  const collapse = () =>
+    map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+  map.once('load', collapse);
+  map.once('idle', collapse);
+}

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Map as MapLibreMap, Marker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { OSM_STYLE } from "../../lib/osm";
+import { OSM_STYLE, collapseAttribution } from "../../lib/osm";
 import styles from "../track.module.css";
 import { createClient } from "@/lib/supabase/client";
 
@@ -52,6 +52,7 @@ export default function PickupEditor({
         attributionControl: false,
       });
       map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
+      collapseAttribution(map);
       mapRef.current = map;
 
       const el = document.createElement("div");

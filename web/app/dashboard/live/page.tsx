@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import type { Map as MapLibreMap, Marker, Popup } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { createClient } from '@/lib/supabase';
-import { OSM_STYLE } from '@/lib/osm';
+import { OSM_STYLE, collapseAttribution } from '@/lib/osm';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { LocationBroadcast } from '../../../../shared/types';
@@ -267,6 +267,7 @@ export default function LiveMapPage() {
       });
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
       map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+      collapseAttribution(map);
       mapRef.current = map;
 
       if (schoolLocation) {

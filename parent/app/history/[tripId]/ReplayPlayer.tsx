@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GeoJSONSource, Map as MapLibreMap, Marker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { OSM_STYLE } from "../../../lib/osm";
+import { OSM_STYLE, collapseAttribution } from "../../../lib/osm";
 import styles from "./replay.module.css";
 import type { ReplayData } from "./page";
 
@@ -83,6 +83,7 @@ export default function ReplayPlayer({
         attributionControl: false,
       });
       map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
+      collapseAttribution(map);
       mapRef.current = map;
 
       map.on("load", () => {

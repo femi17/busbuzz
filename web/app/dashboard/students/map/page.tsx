@@ -6,7 +6,7 @@ import { ArrowLeft, Upload, X, Save, ChevronDown, ChevronUp, UserX } from 'lucid
 import type { Map as MapLibreMap, Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { createClient } from '@/lib/supabase';
-import { OSM_STYLE } from '@/lib/osm';
+import { OSM_STYLE, collapseAttribution } from '@/lib/osm';
 import { mapboxSuggest, geocodeAddress } from '@/lib/mapbox-geocode';
 import { haversineDistance } from '../../../../../shared/geo';
 import { parseStudentCsv, validateStudentRows } from '@/lib/student-csv';
@@ -168,6 +168,7 @@ export default function StudentMapPage() {
       });
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
       map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+      collapseAttribution(map);
       mapInst.current = map;
       map.on('load', () => {
         if (!cancelled) setMapLoaded(true);

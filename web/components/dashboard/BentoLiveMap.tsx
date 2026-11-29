@@ -6,7 +6,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { RotateCcw } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import { createBusMarker, type BusMarker } from '@/lib/bus-marker';
-import { OSM_STYLE } from '@/lib/osm';
+import { OSM_STYLE, collapseAttribution } from '@/lib/osm';
 
 type ActiveBusPosition = {
   busId: string;
@@ -150,6 +150,7 @@ export function BentoLiveMap({
       });
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
       map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+      collapseAttribution(map);
       mapRef.current = map;
 
       if (hasSchoolLocation) {
