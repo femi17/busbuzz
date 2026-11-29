@@ -5,11 +5,9 @@ import { PieChart, Pie, Cell } from 'recharts';
 export function AttendanceDonut({
   boarded,
   absent,
-  bare = false,
 }: {
   boarded: number;
   absent: number;
-  bare?: boolean;
 }) {
   const total = boarded + absent;
   const percentage = total > 0 ? Math.round((boarded / total) * 100) : 0;
@@ -22,7 +20,7 @@ export function AttendanceDonut({
   const hasData = total > 0;
 
   return (
-    <div className={bare ? "p-5" : "bg-surface shadow-[var(--shadow-card)] rounded-[var(--radius-card)] p-5 hover:shadow-[var(--shadow-float)] hover:-translate-y-0.5 transition-all duration-200"}>
+    <div className="bg-surface shadow-[var(--shadow-card)] rounded-[var(--radius-card)] p-5 hover:shadow-[var(--shadow-float)] hover:-translate-y-0.5 transition-all duration-200">
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
         <span className="text-[14px] font-semibold text-ink">Attendance</span>

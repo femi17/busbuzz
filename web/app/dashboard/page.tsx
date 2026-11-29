@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase-server';
 import { getFirstName } from '../../../shared/name';
 import { fetchDashboardData } from '@/lib/dashboard-data';
@@ -91,13 +92,34 @@ export default async function DashboardHomePage({
   const initialData = await fetchDashboardData(supabase);
 
   return (
-    <LiveDashboardGrid
-      initial={initialData}
-      schoolLat={schoolLat}
-      schoolLng={schoolLng}
-      schoolAddress={schoolAddress}
-      greeting={`${greeting}, ${adminName}`}
-      dateLabel={dateLabel}
-    />
+    <div className="max-w-[1200px] mx-auto">
+      <DashboardHeader
+        eyebrow={dateLabel}
+        title={`${greeting}, ${adminName}`}
+        actions={
+          <>
+            <Link
+              href="/dashboard/students/new"
+              className="border border-rule text-ink rounded-[var(--radius-btn)] px-4 py-2.5 text-sm font-medium hover:bg-canvas transition-all duration-150 active:scale-95"
+            >
+              Add Student
+            </Link>
+            <Link
+              href="/dashboard/routes/new"
+              className="bg-amber text-navy rounded-[var(--radius-btn)] px-4 py-2.5 text-sm font-semibold hover:brightness-110 transition-all duration-150 active:scale-95"
+            >
+              New Route
+            </Link>
+          </>
+        }
+      />
+
+      <LiveDashboardGrid
+        initial={initialData}
+        schoolLat={schoolLat}
+        schoolLng={schoolLng}
+        schoolAddress={schoolAddress}
+      />
+    </div>
   );
 }

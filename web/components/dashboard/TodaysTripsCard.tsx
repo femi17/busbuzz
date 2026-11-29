@@ -53,13 +53,10 @@ function runLabel(trip: TripRow): string {
 export function TodaysTripsCard({
   trips,
   onFocusBus,
-  bare = false,
 }: {
   trips: TripRow[];
   /** Clicking a live trip centres the map on its bus. */
   onFocusBus?: (busId: string) => void;
-  /** Drop the card chrome and fill the parent (map overlay panel). */
-  bare?: boolean;
 }) {
   const [filter, setFilter] = useState<StatusFilter>('ALL');
   // Live runs first (newest first), then finished ones — so a bus that's
@@ -72,11 +69,10 @@ export function TodaysTripsCard({
     });
 
   return (
-    <div className={bare ? "p-5 flex flex-col h-full min-h-0" : "bg-surface shadow-[var(--shadow-card)] rounded-[var(--radius-card)] p-5 flex flex-col h-[400px] hover:shadow-[var(--shadow-float)] hover:-translate-y-0.5 transition-all duration-200"}>
+    <div className="bg-surface shadow-[var(--shadow-card)] rounded-[var(--radius-card)] p-5 flex flex-col h-[400px] hover:shadow-[var(--shadow-float)] hover:-translate-y-0.5 transition-all duration-200">
       {/* Header */}
       <div className="flex items-center justify-between mb-4 shrink-0">
-        {/* In the map overlay the panel already carries the title. */}
-        {bare ? <span className="text-[12px] text-sub">Tap a live trip to follow its bus</span> : <span className="text-[14px] font-semibold text-ink">Today&apos;s Trips</span>}
+        <span className="text-[14px] font-semibold text-ink">Today&apos;s Trips</span>
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
             <button

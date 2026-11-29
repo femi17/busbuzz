@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import type { Map as MapLibreMap, Marker, Popup } from 'maplibre-gl';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { RotateCcw } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import { createBusMarker, type BusMarker } from '@/lib/bus-marker';
 import { loadRoutePath } from '@/lib/road-path';
@@ -33,8 +34,6 @@ type BusEntry = {
 };
 
 /** Fleet status for the HUD. `refresh` re-checks trips now. */
-export type FleetStatus = { loading: boolean; busCount: number; lastFix: number | null; refresh: () => void };
-
 /** Ask the map to centre on (and follow) a bus. `n` makes repeat clicks count. */
 export type BusFocus = { busId: string; n: number } | null;
 
@@ -83,24 +82,20 @@ const POLL_MS = 20_000;
 const FOCUS_ZOOM = 15;
 
 /**
- * Full-bleed live fleet map for the dashboard home. Fills its parent; the
- * dashboard floats its panels over it. `padding` keeps camera moves clear of
- * those panels.
+ * Live fleet map card on the dashboard home. Bus positions arrive over the
+ * private bus:{busId} Realtime channels and glide by buffered playback
+ * (lib/bus-marker.ts → lib/bus-playback.ts).
  */
 export function BentoLiveMap({
   schoolLat,
   schoolLng,
   schoolAddress,
   focus = null,
-  padding,
-  onStatus,
 }: {
   schoolLat?: number | null;
   schoolLng?: number | null;
   schoolAddress?: string | null;
   focus?: BusFocus;
-  padding?: { top: number; right: number; bottom: number; left: number };
-  onStatus?: (s: FleetStatus) => void;
 }) {
   const hasSchoolLocation = typeof schoolLat === 'number' && typeof schoolLng === 'number';
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -284,7 +279,7 @@ export function BentoLiveMap({
         zoom: hasSchoolLocation ? 13 : 11,
         attributionControl: false,
       });
-      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-left');
+      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
       map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
       collapseAttribution(map);
       mapRef.current = map;
@@ -327,11 +322,6 @@ export function BentoLiveMap({
     };
   }, [hasSchoolLocation, schoolLat, schoolLng, schoolAddress]);
 
-  // Keep camera moves clear of the floating panels.
-  useEffect(() => {
-    if (mapReady && padding) mapRef.current?.setPadding(padding);
-  }, [mapReady, padding]);
-
   // Load once the map is ready, then re-check the trip list periodically.
   useEffect(() => {
     if (!mapReady) return;
@@ -364,21 +354,58 @@ export function BentoLiveMap({
     if (!entry.popup.isOpen()) entry.marker.togglePopup();
   }, [focus, mapReady]);
 
-  // Report fleet status to the HUD.
+  // Tick the "last updated" label once a second.
+  const [, setTick] = useState(0);
   useEffect(() => {
-    onStatus?.({ loading: isLoading, busCount, lastFix, refresh: () => void loadBusPositions() });
-  }, [onStatus, isLoading, busCount, lastFix, loadBusPositions]);
+    if (!lastFix) return;
+    const id = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [lastFix]);
 
   return (
-    <div className="bb-fullmap absolute inset-0">
-      <div ref={mapContainerRef} className="h-full w-full" />
-
-      {notTracking && (
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white/95 rounded-[var(--radius-chip)] px-3 py-1.5 shadow-[var(--shadow-float)] z-10 text-[12px] text-ink">
-          That bus hasn&apos;t sent a location yet.
+    // No hover lift on this card: moving the card under the map made the buses shimmer.
+    <div className="bg-surface shadow-[var(--shadow-card)] rounded-[var(--radius-card)] overflow-hidden">
+      <div className="p-4 pb-0 flex items-center justify-between">
+        <span className="text-[14px] font-semibold text-ink">Live Map</span>
+        <div className="flex items-center gap-3">
+          {!isLoading && (
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`w-[6px] h-[6px] rounded-full ${busCount > 0 ? 'bg-green animate-pulse-dot' : 'bg-sub/50'}`}
+                aria-hidden
+              />
+              <span className={`text-[12px] font-medium ${busCount > 0 ? 'text-green' : 'text-sub'}`}>
+                {busCount} {busCount === 1 ? 'bus' : 'buses'} tracking
+              </span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={loadBusPositions}
+            className="flex items-center gap-1 text-[12px] text-sub hover:text-ink transition-colors duration-100 border border-rule rounded-[var(--radius-btn)] px-2 py-1"
+            aria-label="Refresh bus positions"
+          >
+            <RotateCcw size={12} />
+            Refresh
+          </button>
         </div>
-      )}
+      </div>
 
+      <div className="relative mt-3">
+        <div ref={mapContainerRef} className="h-[340px] w-full" />
+
+        {notTracking && (
+          <div className="absolute top-3 left-3 bg-white/95 rounded-[var(--radius-chip)] px-3 py-1.5 shadow-[var(--shadow-float)] z-10 text-[12px] text-ink">
+            That bus hasn&apos;t sent a location yet.
+          </div>
+        )}
+
+        {lastFix && (
+          <div className="absolute bottom-3 left-3 bg-white/90 backdrop-blur rounded-[var(--radius-chip)] px-3 py-1.5 shadow-[var(--shadow-float)] z-10">
+            <span className="board-figure text-[11px] text-sub">Last update {relativeTime(lastFix)}</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
