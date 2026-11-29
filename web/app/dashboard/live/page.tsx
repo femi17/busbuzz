@@ -163,11 +163,11 @@ export default function LiveMapPage() {
     if (trip.lat === null || trip.lng === null) return;
     const bus = createBusMarker(trip.plateNumber);
     const popup = new maplibregl.Popup({ offset: 30, closeButton: false });
-    const marker = new maplibregl.Marker({ element: bus.element, anchor: 'center' })
+    const marker = new maplibregl.Marker({ element: bus.element, anchor: 'center', subpixelPositioning: true })
       .setLngLat([trip.lng, trip.lat])
       .setPopup(popup)
       .addTo(map) as Marker;
-    bus.attach(marker);
+    bus.attach(marker, trip.lastUpdateTime ?? undefined);
     // Glide along the route's roads rather than straight across buildings.
     loadRoutePath(createClient(), trip.routeId).then((path) => bus.setPath(path));
     markersRef.current.set(trip.busId, marker);
@@ -206,9 +206,14 @@ export default function LiveMapPage() {
             if (!marker) {
               addBusMarker(map, maplibregl, updated);
             } else {
-              busMarkersRef.current.get(trip.busId)?.glideTo([to.lng, to.lat], (pos) => {
-                if (followBusIdRef.current === trip.busId) mapRef.current?.setCenter(pos);
-              });
+              const fixTime = Date.parse(payload.timestamp);
+              busMarkersRef.current.get(trip.busId)?.glideTo(
+                [to.lng, to.lat],
+                (pos) => {
+                  if (followBusIdRef.current === trip.busId) mapRef.current?.setCenter(pos);
+                },
+                Number.isFinite(fixTime) ? fixTime : undefined,
+              );
             }
           }
 

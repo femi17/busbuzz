@@ -4,16 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import type { GeoJSONSource, Map as MapLibreMap, Marker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { OSM_STYLE, collapseAttribution } from "../../lib/osm";
-import {
-  RoadPath,
-  along,
-  bearingDeg,
-  fetchRoadPath,
-  metres,
-  polyLength,
-  snapTrail,
-  type LngLat,
-} from "../../lib/road-path";
+import { RoadPath, fetchRoadPath, snapTrail, type LngLat } from "../../lib/road-path";
+import { BusPlayback } from "../../lib/bus-playback";
 import styles from "../track.module.css";
 
 export type MapStop = {
@@ -28,11 +20,11 @@ const LAGOS: LngLat = [3.3792, 6.5244];
 const BREADCRUMB_SOURCE = "trip-breadcrumb";
 const PLAN_SOURCE = "route-plan";
 const FOLLOW_ZOOM = 15.5;
-// GPS pings arrive every ~10s; the bus glides between them. Clamp the glide
-// so a long gap (app was backgrounded) doesn't crawl, and a burst doesn't snap.
-const MIN_GLIDE_MS = 1200;
-const MAX_GLIDE_MS = 11000;
 const STOPPED_KMH = 3;
+// "Doors open" ring follows the DRAWN bus (playback runs behind live).
+const STOP_BELOW_MS = 2 / 3.6;
+const MOVE_ABOVE_MS = 5 / 3.6;
+const HEADING_TAU_MS = 250;
 // After the parent pans away, hand the camera back to the bus this long
 // after they let go — the bus never quietly drives off-screen.
 const RESUME_FOLLOW_MS = 8000;
@@ -64,10 +56,10 @@ const lineFeature = (coordinates: LngLat[]) => ({
 /**
  * Live bus map — free OpenStreetMap tiles through MapLibre GL.
  *
- * The bus glides from where it is drawn to each new GPS fix over the time the
- * previous gap took, ALONG THE ROAD (lib/road-path.ts) when the fixes sit on
- * the route, so it moves like the real bus instead of hopping or cutting
- * across buildings. It turns to face the road. The camera follows it; if the
+ * The bus moves by buffered "live TV" playback (lib/bus-playback.ts): drawn
+ * about one ping behind live, gliding ALONG THE ROAD between fixes by their
+ * timestamps, never corrected, so it can't hop, stall or go backwards. It
+ * turns smoothly to face the road, and the trail ends exactly at the bus. The camera follows it; if the
  * parent pans away, following resumes by itself a few seconds after they let go.
  *
  * Coordinate order is [lng, lat].
@@ -79,6 +71,7 @@ export default function LiveMap({
   stops = [],
   breadcrumb = [],
   updatedAt = null,
+  fixTime = null,
 }: {
   bus: LngLat | null;
   destination: LngLat | null;
@@ -86,6 +79,8 @@ export default function LiveMap({
   stops?: MapStop[];
   breadcrumb?: LngLat[];
   updatedAt?: number | null;
+  /** Timestamp of the fix in `bus` (the phone's own clock), for smooth playback. */
+  fixTime?: number | null;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -95,19 +90,22 @@ export default function LiveMap({
   const stopMarkersRef = useRef<Map<string, { marker: Marker; el: HTMLDivElement }>>(new Map());
   const shownRef = useRef<LngLat | null>(null);
   const lastTargetRef = useRef<LngLat | null>(null);
-  const lastFixAtRef = useRef<number>(0);
   const rafRef = useRef<number | null>(null);
   const headingRef = useRef<number>(0);
+  const playRef = useRef<BusPlayback>(new BusPlayback());
+  const stoppedRef = useRef(false);
+  const fixTimeRef = useRef<number | null>(fixTime);
+  fixTimeRef.current = fixTime;
   const followRef = useRef(true);
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasFramedRef = useRef(false);
   const pathRef = useRef<RoadPath | null>(null);
   const breadcrumbRef = useRef<LngLat[]>(breadcrumb);
   breadcrumbRef.current = breadcrumb;
-  // Snapped trail: up to the previous fix (the gliding bus draws the rest),
-  // and the full trail for when the bus is standing still.
-  const trailBaseRef = useRef<LngLat[]>([]);
-  const trailAllRef = useRef<LngLat[]>([]);
+  // Trail = the history up to where playback started (snapped to the road)
+  // + what playback has drawn since, so the line always ends at the bus.
+  const historyCountRef = useRef(0);
+  const trailHistoryRef = useRef<LngLat[]>([]);
   const [ready, setReady] = useState(false);
   const [following, setFollowing] = useState(true);
   const [agoText, setAgoText] = useState<string | null>(null);
@@ -124,8 +122,13 @@ export default function LiveMap({
 
   function recomputeTrail() {
     const pts = breadcrumbRef.current;
-    trailAllRef.current = snapTrail(pts, pathRef.current);
-    trailBaseRef.current = snapTrail(pts.slice(0, -1), pathRef.current);
+    const n = historyCountRef.current || pts.length;
+    trailHistoryRef.current = snapTrail(pts.slice(0, n), pathRef.current);
+  }
+
+  function drawTrail() {
+    const live = playRef.current.trail();
+    setTrail(live.length ? [...trailHistoryRef.current, ...live.slice(1)] : trailHistoryRef.current);
   }
 
   function followBus() {
@@ -230,9 +233,10 @@ export default function LiveMap({
     fetchRoadPath(pts).then((road) => {
       if (cancelled || !road || !mapRef.current) return;
       pathRef.current = new RoadPath(road);
+      playRef.current.setPath(pathRef.current);
       (mapRef.current.getSource(PLAN_SOURCE) as GeoJSONSource | undefined)?.setData(lineFeature(road));
       recomputeTrail();
-      if (rafRef.current == null) setTrail(trailAllRef.current);
+      if (rafRef.current == null) drawTrail();
     });
     return () => {
       cancelled = true;
@@ -278,19 +282,16 @@ export default function LiveMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stopsStateKey, stopsKey, ready]);
 
-  // Trail: recompute when a fix lands. Drawn here only when the bus isn't
-  // about to glide — otherwise the line would jump ahead of the bus.
+  // History trail (before the bus was first drawn): recompute while the bus
+  // hasn't appeared yet; after that, playback draws the trail.
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || busMarkerRef.current) return;
     recomputeTrail();
-    const prev = lastTargetRef.current;
-    const glidePending = busLng != null && (prev?.[0] !== busLng || prev?.[1] !== busLat);
-    if (rafRef.current == null && !glidePending) setTrail(trailAllRef.current);
+    drawTrail();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [breadcrumb, ready]);
 
-  // Glide the bus to each NEW GPS fix. Re-renders carrying the same fix are
-  // ignored — restarting the glide on every render is what made it stutter.
+  // Feed each NEW GPS fix to playback; the frame loop draws the bus.
   useEffect(() => {
     const map = mapRef.current;
     const maplibregl = libRef.current;
@@ -299,7 +300,8 @@ export default function LiveMap({
     const prev = lastTargetRef.current;
     if (prev && prev[0] === to[0] && prev[1] === to[1]) return;
     lastTargetRef.current = to;
-    const now = performance.now();
+    const play = playRef.current;
+    const reduced = prefersReducedMotion();
 
     if (!busMarkerRef.current) {
       const el = document.createElement("div");
@@ -309,84 +311,91 @@ export default function LiveMap({
       body.innerHTML = BUS_SVG;
       el.appendChild(body);
       busBodyRef.current = body;
-      busMarkerRef.current = new maplibregl.Marker({ element: el, rotationAlignment: "map" })
+      busMarkerRef.current = new maplibregl.Marker({
+        element: el,
+        rotationAlignment: "map",
+        subpixelPositioning: true,
+      })
         .setLngLat(to)
         .addTo(map);
       shownRef.current = to;
-      lastFixAtRef.current = now;
       hasFramedRef.current = true;
+      play.start(to, fixTimeRef.current ?? undefined);
+      historyCountRef.current = breadcrumbRef.current.length;
+      recomputeTrail();
       // Face along the trail when there is one.
-      const pts = breadcrumbRef.current;
-      const before = pts.length >= 2 ? pts[pts.length - 2] : null;
-      if (before && metres(before, to) > 4) {
-        headingRef.current = bearingDeg(before, to);
-        body.style.transform = `rotate(${headingRef.current}deg)`;
+      const h = trailHistoryRef.current;
+      const before = h.length >= 2 ? h[h.length - 2] : null;
+      if (before) {
+        const dx = (to[0] - before[0]) * Math.cos((to[1] * Math.PI) / 180);
+        const dy = to[1] - before[1];
+        if (Math.abs(dx) + Math.abs(dy) > 3e-5) {
+          headingRef.current = (Math.atan2(dx, dy) * 180) / Math.PI;
+          body.style.transform = `rotate(${headingRef.current.toFixed(1)}deg)`;
+        }
       }
-      setTrail(trailAllRef.current);
-      map.flyTo({ center: to, zoom: FOLLOW_ZOOM, duration: prefersReducedMotion() ? 0 : 1400 });
+      stoppedRef.current = speedKmh != null && speedKmh < STOPPED_KMH;
+      el.classList.toggle(styles.busStopped, stoppedRef.current);
+      drawTrail();
+      map.flyTo({ center: to, zoom: FOLLOW_ZOOM, duration: reduced ? 0 : 1400 });
       return;
     }
 
-    const from = shownRef.current ?? to;
-    const gap = now - lastFixAtRef.current;
-    lastFixAtRef.current = now;
+    if (reduced) {
+      // No gliding: jump to each fix.
+      play.start(to, fixTimeRef.current ?? undefined);
+      historyCountRef.current = breadcrumbRef.current.length;
+      recomputeTrail();
+      shownRef.current = to;
+      busMarkerRef.current.setLngLat(to);
+      if (followRef.current) map.jumpTo({ center: to });
+      drawTrail();
+      return;
+    }
 
-    // Along the road when both points are on it; a straight line otherwise.
-    const glide = pathRef.current?.between(from, to) ?? [from, to];
-    const total = polyLength(glide);
+    if (!play.addFix(to, fixTimeRef.current ?? undefined)) return;
+    if (rafRef.current != null) return; // the loop is already running
 
-    if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
-    const duration =
-      prefersReducedMotion() || total < 0.5 ? 0 : Math.min(MAX_GLIDE_MS, Math.max(MIN_GLIDE_MS, gap));
-    const start = now;
-    let seg = -1;
+    let last = 0;
     let lastTrailAt = 0;
-
     const step = (t: number) => {
-      const k = duration === 0 ? 1 : Math.min(1, Math.max(0, (t - start) / duration));
-      // Linear: a bus between pings travels at a roughly constant speed.
-      const at = along(glide, total * k);
-      shownRef.current = at.pos;
-      busMarkerRef.current?.setLngLat(at.pos);
+      rafRef.current = null;
+      const dt = last ? t - last : 16;
+      last = t;
+      const f = play.frame(dt);
+      const marker = busMarkerRef.current;
+      if (!f || !marker) return;
+      shownRef.current = f.pos;
+      marker.setLngLat(f.pos);
+      if (followRef.current) mapRef.current?.jumpTo({ center: f.pos });
 
-      // Turn to face the road as each stretch begins — only for real
-      // movement, so GPS jitter at a standstill doesn't spin the bus.
-      if (at.seg !== seg && busBodyRef.current) {
-        seg = at.seg;
-        const a = glide[seg - 1];
-        const b = glide[seg];
-        if (a && b && metres(a, b) > 2) {
-          let delta = bearingDeg(a, b) - (headingRef.current % 360);
-          if (delta > 180) delta -= 360;
-          if (delta < -180) delta += 360;
-          headingRef.current += delta;
-          busBodyRef.current.style.transform = `rotate(${headingRef.current}deg)`;
+      // Ease toward the road's direction (no per-vertex snapping).
+      const body = busBodyRef.current;
+      if (body && f.bearing != null) {
+        let delta = f.bearing - (headingRef.current % 360);
+        if (delta > 180) delta -= 360;
+        if (delta < -180) delta += 360;
+        const next = headingRef.current + delta * (1 - Math.exp(-dt / HEADING_TAU_MS));
+        if (Math.abs(next - headingRef.current) > 0.1) {
+          headingRef.current = next;
+          body.style.transform = `rotate(${next.toFixed(1)}deg)`;
         }
       }
 
-      if (followRef.current) mapRef.current?.jumpTo({ center: at.pos });
+      if (!stoppedRef.current && f.speed < STOP_BELOW_MS) stoppedRef.current = true;
+      else if (stoppedRef.current && f.speed > MOVE_ABOVE_MS) stoppedRef.current = false;
+      if (!f.active) stoppedRef.current = true;
+      marker.getElement().classList.toggle(styles.busStopped, stoppedRef.current);
 
-      if (k >= 1) {
-        rafRef.current = null;
-        setTrail(trailAllRef.current);
-        return;
-      }
-      if (t - lastTrailAt > TRAIL_FRAME_MS) {
+      if (!f.active || t - lastTrailAt > TRAIL_FRAME_MS) {
         lastTrailAt = t;
-        setTrail([...trailBaseRef.current, ...glide.slice(1, at.seg), at.pos]);
+        drawTrail();
       }
-      rafRef.current = requestAnimationFrame(step);
+      if (f.active) rafRef.current = requestAnimationFrame(step);
     };
     rafRef.current = requestAnimationFrame(step);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busLng, busLat, ready]);
-
-  // Waiting at a stop (doors open) vs. on the move.
-  useEffect(() => {
-    const el = busMarkerRef.current?.getElement();
-    if (!el) return;
-    el.classList.toggle(styles.busStopped, speedKmh != null && speedKmh < STOPPED_KMH);
-  }, [speedKmh, busLng, busLat]);
 
   // "updated Xs ago" — ticks every second off the last ping time.
   useEffect(() => {

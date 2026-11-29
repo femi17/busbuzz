@@ -1,25 +1,26 @@
 import type { Marker } from 'maplibre-gl';
-import { along, bearingDeg, metres, polyLength, type RoadPath } from './road-path';
+import type { RoadPath } from './road-path';
+import { BusPlayback } from './bus-playback';
 
 /**
  * Admin map bus marker — the same top-down school bus the parent app uses,
  * in the dashboard's navy + school-yellow, with an upright plate label.
  *
- * The bus GLIDES between GPS fixes: each new fix animates from wherever the
- * bus is currently drawn to the new point over the time the previous gap
- * took (~10s for the driver app), so it moves continuously instead of
- * hopping every ping. It turns to face its direction of travel. Given the
- * route's road (setPath), it glides ALONG the road between fixes instead of
- * cutting straight across buildings.
+ * Motion is buffered "live TV" playback (lib/bus-playback.ts): the bus is
+ * drawn about one ping behind live, gliding along the road between fixes by
+ * their timestamps. It is never corrected, so it never hops or goes backwards.
  *
+ * Create the MapLibre Marker with `subpixelPositioning: true`, or per-frame
+ * motion is rounded to whole pixels and shimmers.
  * Styles live in app/globals.css under `.bb-bus`.
  */
 
 type LngLat = [number, number];
 
-const MIN_GLIDE_MS = 1200;
-const MAX_GLIDE_MS = 11000;
-const STOPPED_KMH = 3;
+const STOP_BELOW_MS = 2 / 3.6;
+const MOVE_ABOVE_MS = 5 / 3.6;
+const STOP_BELOW_KMH = 2;
+const HEADING_TAU_MS = 250;
 
 const BUS_SVG = `
 <svg width="26" height="46" viewBox="0 0 30 52" aria-hidden="true">
@@ -37,16 +38,20 @@ const reducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export type BusMarker = {
-  /** Pass to `new maplibregl.Marker({ element, anchor: 'center' })`. */
+  /** Pass to `new maplibregl.Marker({ element, anchor: 'center', subpixelPositioning: true })`. */
   element: HTMLDivElement;
-  /** Call once after creating the MapLibre Marker. */
-  attach(marker: Marker): void;
-  /** Glide to a new GPS fix. `onFrame` gets each animated position. */
-  glideTo(to: LngLat, onFrame?: (pos: LngLat) => void): void;
-  /** Where the bus is drawn right now (mid-glide included). */
+  /** Call once after creating the MapLibre Marker; `fixTime` = timestamp of the fix it was placed at. */
+  attach(marker: Marker, fixTime?: number): void;
+  /**
+   * A new GPS fix. `fixTime` is the fix's own timestamp (epoch ms — the
+   * driver phone's `timestamp` / `recorded_at`); defaults to arrival time.
+   * `onFrame` gets every drawn position (used to follow the bus).
+   */
+  glideTo(to: LngLat, onFrame?: (pos: LngLat) => void, fixTime?: number): void;
+  /** Where the bus is drawn right now. */
   position(): LngLat | null;
   setStatus(s: { speedKmh?: number | null; signalLost?: boolean }): void;
-  /** The route's road, so glides follow the street. */
+  /** The route's road, so motion follows the street. */
   setPath(path: RoadPath | null): void;
   setLabel(text: string): void;
   destroy(): void;
@@ -64,80 +69,87 @@ export function createBusMarker(label: string): BusMarker {
   plate.textContent = label;
   element.append(body, plate);
 
+  const play = new BusPlayback();
   let marker: Marker | null = null;
-  let shown: LngLat | null = null;
-  let lastFixAt = 0;
+  let onFrame: ((pos: LngLat) => void) | undefined;
   let raf: number | null = null;
-  let heading = 0;
-  let path: RoadPath | null = null;
-  let lastTarget: LngLat | null = null;
+  let lastFrame = 0;
+  let playing = false; // has playback taken over from the reported speed?
 
-  const face = (a: LngLat, b: LngLat) => {
-    if (metres(a, b) <= 2) return;
-    let delta = bearingDeg(a, b) - (heading % 360);
+  let heading = 0;
+  let drawnHeading = Number.NaN;
+  // "Doors open" ring follows what's DRAWN, not the (earlier) reported speed.
+  let stopped = false;
+  let signalLost = false;
+  const setStopped = (v: boolean) => {
+    if (v === stopped) return;
+    stopped = v;
+    element.classList.toggle('is-stopped', stopped && !signalLost);
+  };
+
+  const turnToward = (target: number, dt: number) => {
+    let delta = target - (heading % 360);
     if (delta > 180) delta -= 360;
     if (delta < -180) delta += 360;
-    heading += delta;
-    body.style.transform = `rotate(${heading}deg)`;
+    heading += delta * (dt <= 0 ? 1 : 1 - Math.exp(-dt / HEADING_TAU_MS));
+    if (Math.abs(heading - drawnHeading) < 0.2) return;
+    drawnHeading = heading;
+    body.style.transform = `rotate(${heading.toFixed(1)}deg)`;
+  };
+
+  const frame = (t: number) => {
+    raf = null;
+    const dt = lastFrame ? t - lastFrame : 16;
+    lastFrame = t;
+    const f = play.frame(dt);
+    if (!marker || !f) return;
+    marker.setLngLat(f.pos);
+    onFrame?.(f.pos);
+    if (f.bearing != null) turnToward(f.bearing, dt);
+    if (!stopped && f.speed < STOP_BELOW_MS) setStopped(true);
+    else if (stopped && f.speed > MOVE_ABOVE_MS) setStopped(false);
+    if (f.active) raf = requestAnimationFrame(frame);
+    else setStopped(true);
   };
 
   return {
     element,
-    attach(m) {
+    attach(m, fixTime) {
       marker = m;
       const ll = m.getLngLat();
-      shown = [ll.lng, ll.lat];
-      lastFixAt = performance.now();
+      play.start([ll.lng, ll.lat], fixTime);
     },
-    glideTo(to, onFrame) {
+    glideTo(to, cb, fixTime) {
       if (!marker) return;
-      // Same fix again (a re-poll) — keep gliding, don't restart.
-      if (lastTarget && lastTarget[0] === to[0] && lastTarget[1] === to[1]) return;
-      lastTarget = to;
-      const now = performance.now();
-      const from = shown ?? to;
-      const gap = now - lastFixAt;
-      lastFixAt = now;
-
-      // Along the road when both points sit on it; a straight line otherwise.
-      const line = path?.between(from, to) ?? [from, to];
-      const total = polyLength(line);
-      // Ignore GPS jitter at a standstill.
-      if (total < 4) {
+      onFrame = cb ?? onFrame;
+      if (reducedMotion()) {
+        // No gliding: jump to each fix as it arrives.
+        play.start(to, fixTime);
+        marker.setLngLat(to);
+        onFrame?.(to);
         return;
       }
-
-      if (raf != null) cancelAnimationFrame(raf);
-      const duration = reducedMotion() ? 0 : Math.min(MAX_GLIDE_MS, Math.max(MIN_GLIDE_MS, gap));
-      const start = now;
-      let seg = -1;
-      const step = (t: number) => {
-        const k = duration === 0 ? 1 : Math.min(1, Math.max(0, (t - start) / duration));
-        const at = along(line, total * k);
-        if (at.seg !== seg) {
-          seg = at.seg;
-          const a = line[seg - 1];
-          const b = line[seg];
-          if (a && b) face(a, b);
-        }
-        shown = at.pos;
-        marker?.setLngLat(at.pos);
-        onFrame?.(at.pos);
-        raf = k < 1 ? requestAnimationFrame(step) : null;
-      };
-      raf = requestAnimationFrame(step);
+      if (!play.addFix(to, fixTime)) return;
+      playing = true;
+      if (raf == null) {
+        lastFrame = 0;
+        raf = requestAnimationFrame(frame);
+      }
     },
     setPath(p) {
-      path = p;
+      play.setPath(p);
     },
     position() {
-      return shown;
+      return play.position();
     },
-    setStatus({ speedKmh, signalLost }) {
-      if (signalLost !== undefined) element.classList.toggle('is-lost', signalLost);
-      if (speedKmh !== undefined) {
-        element.classList.toggle('is-stopped', speedKmh != null && speedKmh < STOPPED_KMH);
+    setStatus({ speedKmh, signalLost: lost }) {
+      if (lost !== undefined) {
+        signalLost = lost;
+        element.classList.toggle('is-lost', lost);
+        element.classList.toggle('is-stopped', stopped && !lost);
       }
+      // Before any playback, the reported speed is all we have.
+      if (speedKmh != null && !playing) setStopped(speedKmh < STOP_BELOW_KMH);
     },
     setLabel(text) {
       plate.textContent = text;

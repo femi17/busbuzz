@@ -175,6 +175,8 @@ export default function TrackLive({
   const [busPos, setBusPos] = useState<{ lat: number; lng: number } | null>(null);
   const [busSpeedKmh, setBusSpeedKmh] = useState<number | null>(null);
   const [busUpdatedAt, setBusUpdatedAt] = useState<number | null>(null);
+  // Timestamp of the fix in busPos (the phone's own clock): drives smooth map playback.
+  const [busFixAt, setBusFixAt] = useState<number | null>(null);
   const [breadcrumb, setBreadcrumb] = useState<Array<[number, number]>>([]);
   const [reachedStops, setReachedStops] = useState<Record<string, string>>({});
   const [idleInfo, setIdleInfo] = useState<IdleInfo | null>(null);
@@ -272,6 +274,7 @@ export default function TrackLive({
       setBusPos(null);
       setBusSpeedKmh(null);
       setBusUpdatedAt(null);
+      setBusFixAt(null);
       setBreadcrumb([]);
       setReachedStops({});
       setShowArrival(false);
@@ -296,6 +299,7 @@ export default function TrackLive({
       if (last) {
         setBusPos({ lat: last.latitude, lng: last.longitude });
         setBusUpdatedAt(new Date(last.recorded_at).getTime());
+        setBusFixAt(new Date(last.recorded_at).getTime());
       }
 
       const reached: Record<string, string> = {};
@@ -333,10 +337,12 @@ export default function TrackLive({
       channel
         .on("broadcast", { event: "location_update" }, (msg) => {
           if (!mounted) return;
-          const p = msg.payload as { lat: number; lng: number; speed: number };
+          const p = msg.payload as { lat: number; lng: number; speed: number; timestamp?: string };
+          const fixAt = p.timestamp ? Date.parse(p.timestamp) : NaN;
           setBusPos({ lat: p.lat, lng: p.lng });
           setBusSpeedKmh(p.speed);
           setBusUpdatedAt(Date.now());
+          setBusFixAt(Number.isFinite(fixAt) ? fixAt : Date.now());
           setBreadcrumb((prev) => {
             const next: Array<[number, number]> = [...prev, [p.lng, p.lat]];
             return next.length > MAX_BREADCRUMB_POINTS
@@ -617,6 +623,7 @@ export default function TrackLive({
           busPos={busPos}
           busSpeedKmh={busSpeedKmh}
           busUpdatedAt={busUpdatedAt}
+          busFixAt={busFixAt}
           attendance={attendance}
           breadcrumb={breadcrumb}
           reachedStops={reachedStops}
@@ -690,6 +697,7 @@ function ActiveView({
   busPos,
   busSpeedKmh,
   busUpdatedAt,
+  busFixAt,
   breadcrumb,
   reachedStops,
   reachedCount,
@@ -705,6 +713,7 @@ function ActiveView({
   busPos: { lat: number; lng: number } | null;
   busSpeedKmh: number | null;
   busUpdatedAt: number | null;
+  busFixAt: number | null;
   breadcrumb: Array<[number, number]>;
   reachedStops: Record<string, string>;
   reachedCount: number;
@@ -774,6 +783,7 @@ function ActiveView({
         stops={mapStops}
         breadcrumb={breadcrumb}
         updatedAt={busUpdatedAt}
+        fixTime={busFixAt}
       />
 
       {/* Driver strip — during a live run, calling the driver is one tap,
