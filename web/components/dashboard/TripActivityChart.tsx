@@ -16,12 +16,15 @@ type WeekDay = {
 export function TripActivityChart({
   data,
   weekTotal,
+  bare = false,
 }: {
   data: WeekDay[];
   weekTotal: number;
+  /** Drop the card chrome (used inside the map overlay panel). */
+  bare?: boolean;
 }) {
   return (
-    <div className="bg-surface shadow-[var(--shadow-card)] rounded-[var(--radius-card)] p-5 hover:shadow-[var(--shadow-float)] hover:-translate-y-0.5 transition-all duration-200">
+    <div className={bare ? "p-5" : "bg-surface shadow-[var(--shadow-card)] rounded-[var(--radius-card)] p-5 hover:shadow-[var(--shadow-float)] hover:-translate-y-0.5 transition-all duration-200"}>
       {/* Header */}
       <div className="flex items-center justify-between mb-3">
         <span className="text-[14px] font-semibold text-ink">Trip Activity</span>

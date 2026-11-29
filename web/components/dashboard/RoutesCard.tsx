@@ -12,9 +12,9 @@ type RouteItem = {
   studentCount: number;
 };
 
-export function RoutesCard({ routes }: { routes: RouteItem[] }) {
+export function RoutesCard({ routes, bare = false }: { routes: RouteItem[]; bare?: boolean }) {
   return (
-    <div className="bg-surface shadow-[var(--shadow-card)] rounded-[var(--radius-card)] p-5 hover:shadow-[var(--shadow-float)] hover:-translate-y-0.5 transition-all duration-200">
+    <div className={bare ? "p-5" : "bg-surface shadow-[var(--shadow-card)] rounded-[var(--radius-card)] p-5 hover:shadow-[var(--shadow-float)] hover:-translate-y-0.5 transition-all duration-200"}>
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
         <span className="text-[14px] font-semibold text-ink">Routes</span>

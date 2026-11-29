@@ -1,13 +1,15 @@
 'use client';
 
 import { useEffect, useRef, useState, useCallback } from 'react';
-import type { Map as MapLibreMap, Marker } from 'maplibre-gl';
+import type { Map as MapLibreMap, Marker, Popup } from 'maplibre-gl';
+import type { RealtimeChannel } from '@supabase/supabase-js';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { RotateCcw } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import { createBusMarker, type BusMarker } from '@/lib/bus-marker';
 import { loadRoutePath } from '@/lib/road-path';
 import { OSM_STYLE, collapseAttribution } from '@/lib/osm';
+import type { LocationBroadcast } from '../../../shared/types';
 
 type ActiveBusPosition = {
   busId: string;
@@ -16,8 +18,19 @@ type ActiveBusPosition = {
   routeName: string;
   lat: number;
   lng: number;
-  lastUpdateTime: number;
+  /** Device timestamp of the fix (ms). */
+  fixTime: number;
   speed: number | null;
+};
+
+type BusEntry = {
+  marker: Marker;
+  bus: BusMarker;
+  popup: Popup;
+  plateNumber: string;
+  routeName: string;
+  /** Newest fix applied — older poll results never drag the bus backwards. */
+  fixTime: number;
 };
 
 /** Ask the map to centre on (and follow) a bus. `n` makes repeat clicks count. */
@@ -31,61 +44,132 @@ function relativeTime(timestamp: number): string {
   return `${Math.floor(minutes / 60)}h ago`;
 }
 
-function svgIconUrl(svg: string): string {
-  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-function schoolIconUrl(): string {
-  return svgIconUrl(`
+function schoolMarkerEl(): HTMLImageElement {
+  const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30">
       <rect x="1" y="1" width="28" height="28" rx="8" fill="#0C1E3D" />
       <g transform="translate(7,6)" stroke="#FFC900" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" fill="none">
         <path d="M0 7l8-6.2 8 6.2v9.4a1.8 1.8 0 0 1-1.8 1.8H1.8A1.8 1.8 0 0 1 0 16.4z" />
         <path d="M5.4 17.6v-8h5.2v8" />
       </g>
-    </svg>`);
-}
-
-// MapLibre markers take an HTML element rather than Google's icon descriptor —
-// build an <img> from the same SVG data URL.
-function iconMarkerEl(url: string, size: number): HTMLImageElement {
+    </svg>`;
   const el = document.createElement('img');
-  el.src = url;
-  el.width = size;
-  el.height = size;
+  el.src = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+  el.width = 30;
+  el.height = 30;
   el.style.cursor = 'pointer';
   el.style.display = 'block';
   return el;
 }
 
+function popupHtml(plate: string, route: string, fixTime: number): string {
+  return `<div style="font-family: inherit; font-size: 12px; padding: 2px 0;">
+    <div style="font-weight: 700; color: #0A0A0A;">${escapeHtml(plate)}</div>
+    <div style="color: #6B6B6B; margin-top: 2px;">${escapeHtml(route)}</div>
+    <div style="color: #6B6B6B; margin-top: 1px; font-size: 11px;">${relativeTime(fixTime)}</div>
+  </div>`;
+}
+
 const DEFAULT_CENTER: [number, number] = [3.3792, 6.5244]; // [lng, lat]
-// Driver phones ping every ~10s; refresh on the same beat so buses keep moving.
-const REFRESH_MS = 10_000;
+// Positions arrive live over Realtime; this poll only discovers trips that
+// started/ended and is a fallback if a channel drops.
+const POLL_MS = 20_000;
 const FOCUS_ZOOM = 15;
 
+/**
+ * Full-bleed live fleet map for the dashboard home. Fills its parent; the
+ * dashboard floats its panels over it. `padding` keeps camera moves clear of
+ * those panels.
+ */
 export function BentoLiveMap({
   schoolLat,
   schoolLng,
   schoolAddress,
   focus = null,
+  padding,
 }: {
   schoolLat?: number | null;
   schoolLng?: number | null;
   schoolAddress?: string | null;
   focus?: BusFocus;
+  padding?: { top: number; right: number; bottom: number; left: number };
 }) {
   const hasSchoolLocation = typeof schoolLat === 'number' && typeof schoolLng === 'number';
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
-  const markersRef = useRef<Map<string, { marker: Marker; bus: BusMarker; popup: import('maplibre-gl').Popup }>>(new Map());
-  // Bus the camera is following (picked from Today's Trips; a drag stops it).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const glRef = useRef<any>(null);
+  const entriesRef = useRef<Map<string, BusEntry>>(new Map());
+  const channelsRef = useRef<Map<string, RealtimeChannel>>(new Map());
   const followBusIdRef = useRef<string | null>(null);
-  const [buses, setBuses] = useState<ActiveBusPosition[]>([]);
-  const [lastUpdated, setLastUpdated] = useState<number | null>(null);
-  const [relativeLabel, setRelativeLabel] = useState('');
+  const [busCount, setBusCount] = useState(0);
+  const [lastFix, setLastFix] = useState<number | null>(null);
+  const [, setTick] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [mapReady, setMapReady] = useState(false);
   const [notTracking, setNotTracking] = useState<string | null>(null);
+
+  /** Create or glide one bus. Ignores fixes older than what's on screen. */
+  const applyFix = useCallback((p: ActiveBusPosition) => {
+    const map = mapRef.current;
+    const gl = glRef.current;
+    if (!map || !gl) return;
+    const existing = entriesRef.current.get(p.busId);
+    if (existing) {
+      if (p.fixTime <= existing.fixTime) return;
+      existing.fixTime = p.fixTime;
+      existing.plateNumber = p.plateNumber || existing.plateNumber;
+      existing.routeName = p.routeName || existing.routeName;
+      existing.popup.setHTML(popupHtml(existing.plateNumber, existing.routeName, p.fixTime));
+      existing.bus.setLabel(existing.plateNumber);
+      existing.bus.setStatus({ speedKmh: p.speed });
+      existing.bus.glideTo(
+        [p.lng, p.lat],
+        (pos) => {
+          if (followBusIdRef.current === p.busId) mapRef.current?.setCenter(pos);
+        },
+        p.fixTime,
+      );
+    } else {
+      const popup: Popup = new gl.Popup({ offset: 30, closeButton: false }).setHTML(
+        popupHtml(p.plateNumber, p.routeName, p.fixTime),
+      );
+      const bus = createBusMarker(p.plateNumber);
+      const marker: Marker = new gl.Marker({ element: bus.element, anchor: 'center', subpixelPositioning: true })
+        .setLngLat([p.lng, p.lat])
+        .setPopup(popup)
+        .addTo(map);
+      bus.attach(marker, p.fixTime);
+      bus.setStatus({ speedKmh: p.speed });
+      // Glide along the route's roads rather than straight across buildings.
+      loadRoutePath(createClient(), p.routeId).then((path) => bus.setPath(path));
+      entriesRef.current.set(p.busId, {
+        marker,
+        bus,
+        popup,
+        plateNumber: p.plateNumber,
+        routeName: p.routeName,
+        fixTime: p.fixTime,
+      });
+    }
+    setLastFix((prev) => (prev == null || p.fixTime > prev ? p.fixTime : prev));
+  }, []);
+
+  const removeBus = useCallback((busId: string) => {
+    const entry = entriesRef.current.get(busId);
+    if (entry) {
+      entry.bus.destroy();
+      entry.marker.remove();
+      entriesRef.current.delete(busId);
+    }
+    channelsRef.current.get(busId)?.unsubscribe();
+    channelsRef.current.delete(busId);
+    if (followBusIdRef.current === busId) followBusIdRef.current = null;
+  }, []);
 
   const loadBusPositions = useCallback(async () => {
     const supabase = createClient();
@@ -93,14 +177,23 @@ export function BentoLiveMap({
       .from('trips')
       .select('id, bus_id, route_id, bus:buses(plate_number), route:routes(name)')
       .eq('status', 'ACTIVE');
+    if (!mapRef.current) return;
 
+    const trips = activeTrips ?? [];
+    const meta = new Map<string, { routeId: string; plate: string; route: string }>();
     const positions: ActiveBusPosition[] = [];
     await Promise.all(
-      (activeTrips ?? []).map(async (trip) => {
+      trips.map(async (trip) => {
         const busField = trip.bus as unknown;
         const routeField = trip.route as unknown;
-        const bus = Array.isArray(busField) ? busField[0] : busField;
-        const route = Array.isArray(routeField) ? routeField[0] : routeField;
+        const bus = (Array.isArray(busField) ? busField[0] : busField) as { plate_number: string } | null;
+        const route = (Array.isArray(routeField) ? routeField[0] : routeField) as { name: string } | null;
+        const busId = trip.bus_id as string;
+        meta.set(busId, {
+          routeId: trip.route_id as string,
+          plate: bus?.plate_number ?? '—',
+          route: route?.name ?? '—',
+        });
 
         const { data: location } = await supabase
           .from('trip_locations')
@@ -109,37 +202,73 @@ export function BentoLiveMap({
           .order('recorded_at', { ascending: false })
           .limit(1)
           .maybeSingle();
-
         if (location) {
           positions.push({
-            busId: trip.bus_id as string,
+            busId,
             routeId: trip.route_id as string,
-            plateNumber: (bus as { plate_number: string } | null)?.plate_number ?? '—',
-            routeName: (route as { name: string } | null)?.name ?? '—',
+            plateNumber: bus?.plate_number ?? '—',
+            routeName: route?.name ?? '—',
             lat: location.latitude,
             lng: location.longitude,
-            lastUpdateTime: new Date(location.recorded_at).getTime(),
+            fixTime: new Date(location.recorded_at).getTime(),
             speed: location.speed ?? null,
           });
         }
       }),
     );
+    if (!mapRef.current) return;
 
-    setBuses(positions);
-    setLastUpdated(Date.now());
+    // Buses whose trip ended.
+    for (const busId of [...entriesRef.current.keys(), ...channelsRef.current.keys()]) {
+      if (!meta.has(busId)) removeBus(busId);
+    }
+    positions.forEach(applyFix);
+
+    // Live positions for every active bus (including ones with no fix yet).
+    meta.forEach((m, busId) => {
+      if (channelsRef.current.has(busId)) return;
+      const channel = supabase
+        .channel(`bus:${busId}`, { config: { private: true } })
+        .on('broadcast', { event: 'location_update' }, (message) => {
+          const payload = message.payload as LocationBroadcast;
+          const t = Date.parse(payload.timestamp);
+          const entry = entriesRef.current.get(busId);
+          applyFix({
+            busId,
+            routeId: m.routeId,
+            plateNumber: entry?.plateNumber ?? m.plate,
+            routeName: entry?.routeName ?? m.route,
+            lat: payload.lat,
+            lng: payload.lng,
+            fixTime: Number.isFinite(t) ? t : Date.now(),
+            speed: payload.speed ?? null,
+          });
+          setBusCount(entriesRef.current.size);
+        })
+        .on('broadcast', { event: 'trip_ended' }, () => {
+          removeBus(busId);
+          setBusCount(entriesRef.current.size);
+        })
+        .subscribe();
+      channelsRef.current.set(busId, channel);
+    });
+
+    setBusCount(entriesRef.current.size);
     setIsLoading(false);
-  }, []);
+  }, [applyFix, removeBus]);
 
   // Initialize map
   useEffect(() => {
     if (!mapContainerRef.current) return;
     let cancelled = false;
     let schoolMarker: Marker | null = null;
-    const markers = markersRef.current;
+    const entries = entriesRef.current;
+    const channels = channelsRef.current;
 
     (async () => {
       const maplibregl = (await import('maplibre-gl')).default;
       if (cancelled || !mapContainerRef.current) return;
+      glRef.current = maplibregl;
 
       const center: [number, number] = hasSchoolLocation
         ? [schoolLng as number, schoolLat as number]
@@ -152,12 +281,11 @@ export function BentoLiveMap({
         zoom: hasSchoolLocation ? 13 : 11,
         attributionControl: false,
       });
-      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-left');
       map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
       collapseAttribution(map);
       mapRef.current = map;
 
-      // Dragging the map hands the camera back to the admin.
       map.on('dragstart', () => {
         followBusIdRef.current = null;
       });
@@ -166,10 +294,10 @@ export function BentoLiveMap({
         const popup = new maplibregl.Popup({ offset: 18, closeButton: false }).setHTML(
           `<div style="font-family: inherit; font-size: 12px; padding: 2px 0;">
             <div style="font-weight: 700; color: #0A0A0A;">School</div>
-            ${schoolAddress ? `<div style="color: #6B6B6B; margin-top: 2px;">${schoolAddress}</div>` : ''}
+            ${schoolAddress ? `<div style="color: #6B6B6B; margin-top: 2px;">${escapeHtml(schoolAddress)}</div>` : ''}
           </div>`,
         );
-        schoolMarker = new maplibregl.Marker({ element: iconMarkerEl(schoolIconUrl(), 30) })
+        schoolMarker = new maplibregl.Marker({ element: schoolMarkerEl() })
           .setLngLat([schoolLng as number, schoolLat as number])
           .setPopup(popup)
           .addTo(map);
@@ -182,11 +310,13 @@ export function BentoLiveMap({
 
     return () => {
       cancelled = true;
-      markers.forEach(({ marker, bus }) => {
+      entries.forEach(({ marker, bus }) => {
         bus.destroy();
         marker.remove();
       });
-      markers.clear();
+      entries.clear();
+      channels.forEach((c) => c.unsubscribe());
+      channels.clear();
       schoolMarker?.remove();
       mapRef.current?.remove();
       mapRef.current = null;
@@ -194,68 +324,30 @@ export function BentoLiveMap({
     };
   }, [hasSchoolLocation, schoolLat, schoolLng, schoolAddress]);
 
-  // Keep one gliding bus per vehicle: new fixes glide the existing marker
-  // rather than tearing every marker down and redrawing it.
+  // Keep camera moves clear of the floating panels.
   useEffect(() => {
-    if (!mapReady || !mapRef.current) return;
-    const map = mapRef.current;
-    let cancelled = false;
+    if (mapReady && padding) mapRef.current?.setPadding(padding);
+  }, [mapReady, padding]);
 
-    (async () => {
-      const maplibregl = (await import('maplibre-gl')).default;
-      if (cancelled) return;
-
-      const live = new Set(buses.map((b) => b.busId));
-      for (const [busId, entry] of markersRef.current) {
-        if (!live.has(busId)) {
-          entry.bus.destroy();
-          entry.marker.remove();
-          markersRef.current.delete(busId);
-          if (followBusIdRef.current === busId) followBusIdRef.current = null;
-        }
-      }
-
-      const follow = (busId: string) => (pos: [number, number]) => {
-        if (followBusIdRef.current === busId) mapRef.current?.setCenter(pos);
-      };
-
-      buses.forEach((bus) => {
-        const html = `<div style="font-family: inherit; font-size: 12px; padding: 2px 0;">
-            <div style="font-weight: 700; color: #0A0A0A;">${bus.plateNumber}</div>
-            <div style="color: #6B6B6B; margin-top: 2px;">${bus.routeName}</div>
-            <div style="color: #6B6B6B; margin-top: 1px; font-size: 11px;">${relativeTime(bus.lastUpdateTime)}</div>
-          </div>`;
-        const existing = markersRef.current.get(bus.busId);
-        if (existing) {
-          existing.popup.setHTML(html);
-          existing.bus.setLabel(bus.plateNumber);
-          existing.bus.setStatus({ speedKmh: bus.speed });
-          existing.bus.glideTo([bus.lng, bus.lat], follow(bus.busId));
-          return;
-        }
-        const popup = new maplibregl.Popup({ offset: 30, closeButton: false }).setHTML(html);
-        const busMarker = createBusMarker(bus.plateNumber);
-        const marker = new maplibregl.Marker({ element: busMarker.element, anchor: 'center' })
-          .setLngLat([bus.lng, bus.lat])
-          .setPopup(popup)
-          .addTo(map);
-        busMarker.attach(marker);
-        busMarker.setStatus({ speedKmh: bus.speed });
-        // Glide along the route's roads rather than straight across buildings.
-        loadRoutePath(createClient(), bus.routeId).then((path) => busMarker.setPath(path));
-        markersRef.current.set(bus.busId, { marker, bus: busMarker, popup });
-      });
-    })();
-
-    return () => {
-      cancelled = true;
+  // Load once the map is ready, then re-check the trip list periodically.
+  useEffect(() => {
+    if (!mapReady) return;
+    loadBusPositions();
+    const id = setInterval(loadBusPositions, POLL_MS);
+    const onVisible = () => {
+      if (!document.hidden) loadBusPositions();
     };
-  }, [buses, mapReady]);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [mapReady, loadBusPositions]);
 
   // Focus requested from Today's Trips: centre on that bus and follow it.
   useEffect(() => {
     if (!focus || !mapReady) return;
-    const entry = markersRef.current.get(focus.busId);
+    const entry = entriesRef.current.get(focus.busId);
     const map = mapRef.current;
     if (!entry || !map) {
       setNotTracking(focus.busId);
@@ -269,73 +361,50 @@ export function BentoLiveMap({
     if (!entry.popup.isOpen()) entry.marker.togglePopup();
   }, [focus, mapReady]);
 
-  // Live: load now, then refresh positions on the driver app's ping cadence.
+  // Tick the "last fix" label once a second.
   useEffect(() => {
-    // Async load; state is set once the fetch resolves, not synchronously here.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadBusPositions();
-    const id = setInterval(loadBusPositions, REFRESH_MS);
+    if (!lastFix) return;
+    const id = setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(id);
-  }, [loadBusPositions]);
-
-  // Relative time label update
-  useEffect(() => {
-    if (!lastUpdated) return;
-
-    function update() {
-      if (!lastUpdated) return;
-      setRelativeLabel(relativeTime(lastUpdated));
-    }
-
-    update();
-    const interval = setInterval(update, 1000);
-    return () => clearInterval(interval);
-  }, [lastUpdated]);
+  }, [lastFix]);
 
   return (
-    <div className="bg-surface shadow-[var(--shadow-card)] rounded-[var(--radius-card)] overflow-hidden hover:shadow-[var(--shadow-float)] hover:-translate-y-0.5 transition-all duration-200">
-      {/* Card header */}
-      <div className="p-4 pb-0 flex items-center justify-between">
-        <span className="text-[14px] font-semibold text-ink">Live Map</span>
-        <div className="flex items-center gap-3">
-          {!isLoading && (
-            <div className="flex items-center gap-1.5">
-              <span className="w-[6px] h-[6px] rounded-full bg-green animate-pulse-dot" aria-hidden />
-              <span className="text-[12px] font-medium text-green">
-                {buses.length} {buses.length === 1 ? 'bus' : 'buses'} tracking
-              </span>
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={loadBusPositions}
-            className="flex items-center gap-1 text-[12px] text-sub hover:text-ink transition-colors duration-100 border border-rule rounded-[var(--radius-btn)] px-2 py-1"
-            aria-label="Refresh bus positions"
-          >
-            <RotateCcw size={12} />
-            Refresh
-          </button>
+    <div className="bb-fullmap absolute inset-0">
+      <div ref={mapContainerRef} className="h-full w-full" />
+
+      {notTracking && (
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white/95 rounded-[var(--radius-chip)] px-3 py-1.5 shadow-[var(--shadow-float)] z-10 text-[12px] text-ink">
+          That bus hasn&apos;t sent a location yet.
         </div>
-      </div>
+      )}
 
-      {/* Map container */}
-      <div className="relative mt-3">
-        <div ref={mapContainerRef} className="h-[340px] w-full" />
-
-        {notTracking && (
-          <div className="absolute top-3 left-3 bg-white/95 rounded-[var(--radius-chip)] px-3 py-1.5 shadow-[var(--shadow-float)] z-10 text-[12px] text-ink">
-            That bus hasn&apos;t sent a location yet.
-          </div>
-        )}
-
-        {/* Last updated pill */}
-        {lastUpdated && (
-          <div className="absolute bottom-3 left-3 bg-white/90 backdrop-blur rounded-[var(--radius-chip)] px-3 py-1.5 shadow-[var(--shadow-float)] z-10">
-            <span className="board-figure text-[11px] text-sub">
-              Last updated {relativeLabel}
+      {/* Fleet status, sitting beside the zoom controls */}
+      <div className="absolute bottom-[66px] lg:bottom-[10px] left-[52px] z-10 flex items-center gap-2 bg-white/95 backdrop-blur rounded-[var(--radius-chip)] pl-3 pr-1 py-1 shadow-[var(--shadow-float)]">
+        {isLoading ? (
+          <span className="text-[12px] text-sub">Finding buses…</span>
+        ) : (
+          <>
+            <span
+              className={`w-[6px] h-[6px] rounded-full ${busCount > 0 ? 'bg-green animate-pulse-dot' : 'bg-sub/50'}`}
+              aria-hidden
+            />
+            <span className="text-[12px] font-medium text-ink">
+              {busCount === 0 ? 'No buses on the road' : `${busCount} ${busCount === 1 ? 'bus' : 'buses'} on the road`}
             </span>
-          </div>
+            {lastFix && (
+              <span className="board-figure text-[11px] text-sub hidden sm:inline">· {relativeTime(lastFix)}</span>
+            )}
+          </>
         )}
+        <button
+          type="button"
+          onClick={loadBusPositions}
+          className="ml-1 grid place-items-center w-7 h-7 rounded-full text-sub hover:text-ink hover:bg-canvas transition-colors duration-100 focus-visible:outline-2 focus-visible:outline-ink"
+          aria-label="Refresh buses"
+          title="Refresh buses"
+        >
+          <RotateCcw size={13} />
+        </button>
       </div>
     </div>
   );
