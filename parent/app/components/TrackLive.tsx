@@ -535,85 +535,76 @@ export default function TrackLive({
 
   // ── Render ──────────────────────────────────────────────────────────
 
-  return (
-    <main className="app">
-      <header className={styles.greet}>
-        <div>
-          <h1>
-            {greeting()}, {getFirstName(parentName)}
-          </h1>
-          <div className={styles.sub}>{subLine}</div>
+  const arrivalOverlay = showArrival && trip && (
+    <div className={styles.arrivalOverlay} role="dialog" aria-modal="true">
+      <div className={styles.arrivalCard}>
+        <div className={styles.arrivalBadge}>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="3" y="6" width="18" height="11" rx="2" fill="#1A1712" />
+            <rect x="5" y="8" width="5" height="4" fill="#F4B01A" />
+            <rect x="14" y="8" width="5" height="4" fill="#F4B01A" />
+            <circle cx="8" cy="18" r="2" fill="#1A1712" />
+            <circle cx="16" cy="18" r="2" fill="#1A1712" />
+          </svg>
         </div>
-        <ChildSwitcher student={student} students={students} />
-      </header>
-
-      <PushToggle />
-
-      {showArrival && trip && (
-        <div className={styles.arrivalOverlay} role="dialog" aria-modal="true">
-          <div className={styles.arrivalCard}>
-            <div className={styles.arrivalBadge}>
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <rect x="3" y="6" width="18" height="11" rx="2" fill="#1A1712" />
-                <rect x="5" y="8" width="5" height="4" fill="#F4B01A" />
-                <rect x="14" y="8" width="5" height="4" fill="#F4B01A" />
-                <circle cx="8" cy="18" r="2" fill="#1A1712" />
-                <circle cx="16" cy="18" r="2" fill="#1A1712" />
-              </svg>
-            </div>
-            <div className={styles.arrivalTitle}>The bus is here</div>
-            <div className={styles.arrivalText}>
-              {bundle?.driver?.name ?? "The driver"} is at{" "}
-              <b>{bundle?.assignedStop?.name ?? "your stop"}</b>
-              {" · "}
-              {new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-            </div>
-            <button
-              type="button"
-              className={styles.arrivalBtn}
-              onClick={() => setShowArrival(false)}
-            >
-              Got it
-            </button>
-          </div>
+        <div className={styles.arrivalTitle}>The bus is here</div>
+        <div className={styles.arrivalText}>
+          {bundle?.driver?.name ?? "The driver"} is at{" "}
+          <b>{bundle?.assignedStop?.name ?? "your stop"}</b>
+          {" · "}
+          {new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
         </div>
-      )}
+        <button
+          type="button"
+          className={styles.arrivalBtn}
+          onClick={() => setShowArrival(false)}
+        >
+          Got it
+        </button>
+      </div>
+    </div>
+  );
 
-      {showZone && !showArrival && trip && (
-        <div className={styles.zoneBanner} role="status" aria-live="assertive">
-          <div className={styles.zoneText}>
-            <b>The bus is in your zone — get ready</b>
-            <span>
-              It&apos;s almost at {bundle?.assignedStop?.name ?? "your stop"}. Get {firstName} ready to
-              meet it.
-            </span>
-          </div>
-          <button
-            type="button"
-            className={styles.zoneClose}
-            onClick={() => setShowZone(false)}
-            aria-label="Dismiss"
-          >
-            ×
-          </button>
-        </div>
-      )}
+  const zoneBanner = showZone && !showArrival && trip && (
+    <div className={styles.zoneBanner} role="status" aria-live="assertive">
+      <div className={styles.zoneText}>
+        <b>The bus is in your zone — get ready</b>
+        <span>
+          It&apos;s almost at {bundle?.assignedStop?.name ?? "your stop"}. Get {firstName} ready to
+          meet it.
+        </span>
+      </div>
+      <button
+        type="button"
+        className={styles.zoneClose}
+        onClick={() => setShowZone(false)}
+        aria-label="Dismiss"
+      >
+        ×
+      </button>
+    </div>
+  );
 
-      {trip?.hasSos && (
-        <div className={styles.recap}>
-          <div className={styles.recapIcon}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 9v4M12 17h.01" />
-            </svg>
-          </div>
-          <div className={styles.recapText}>
-            <b>Heads up:</b> the driver reported a problem on this trip. The school has
-            been notified.
-          </div>
-        </div>
-      )}
+  const sosCard = trip?.hasSos && (
+    <div className={styles.recap}>
+      <div className={styles.recapIcon}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 9v4M12 17h.01" />
+        </svg>
+      </div>
+      <div className={styles.recapText}>
+        <b>Heads up:</b> the driver reported a problem on this trip. The school has
+        been notified.
+      </div>
+    </div>
+  );
 
-      {trip ? (
+  // Live trip: the whole screen is the map (like Loota's play page) — a HUD
+  // on top, the countdown + driver + the line in a card above the tab bar.
+  if (trip) {
+    return (
+      <main className={styles.liveScreen}>
+        {arrivalOverlay}
         <ActiveView
           etaSeconds={etaSeconds}
           target={target}
@@ -629,10 +620,48 @@ export default function TrackLive({
           reachedStops={reachedStops}
           reachedCount={reachedCount}
           nextStopId={nextStopId}
+          hud={
+            <>
+              <div className={styles.hudBar}>
+                <div className={styles.hudKid}>
+                  <ChildSwitcher student={student} students={students} />
+                </div>
+                <div className={styles.hudStatus} aria-live="polite">
+                  <span className={styles.livedot} />
+                  <span className={styles.hudStatusText}>{subLine}</span>
+                  {busSpeedKmh != null && (
+                    <span className={styles.hudSpeed}>
+                      {busSpeedKmh < 3 ? "stopped" : `${Math.round(busSpeedKmh)} km/h`}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <PushToggle />
+              {zoneBanner}
+              {sosCard}
+            </>
+          }
         />
-      ) : (
-        <IdleView firstName={firstName} student={student} bundle={bundle} idle={idleInfo} />
-      )}
+        <BottomNav active="track" childName={firstName} childId={student.id} />
+      </main>
+    );
+  }
+
+  return (
+    <main className="app">
+      <header className={styles.greet}>
+        <div>
+          <h1>
+            {greeting()}, {getFirstName(parentName)}
+          </h1>
+          <div className={styles.sub}>{subLine}</div>
+        </div>
+        <ChildSwitcher student={student} students={students} />
+      </header>
+
+      <PushToggle />
+
+      <IdleView firstName={firstName} student={student} bundle={bundle} idle={idleInfo} />
 
       <BottomNav active="track" childName={firstName} childId={student.id} />
     </main>
@@ -703,7 +732,10 @@ function ActiveView({
   reachedCount,
   nextStopId,
   attendance,
+  hud,
 }: {
+  /** Top-of-screen overlay (status pills, alerts) floated over the map. */
+  hud: React.ReactNode;
   attendance: AttendanceStatus;
   etaSeconds: number | null;
   target: { name: string; latitude: number; longitude: number } | null;
@@ -720,6 +752,27 @@ function ActiveView({
   nextStopId: string | null;
 }) {
   const stops = bundle?.stops ?? [];
+  const hudRef = useRef<HTMLDivElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const [insets, setInsets] = useState({ top: 72, bottom: 260 });
+  const [lineOpen, setLineOpen] = useState(false);
+  useEffect(() => {
+    const measure = () => {
+      const top = hudRef.current?.getBoundingClientRect().bottom ?? 72;
+      const sheetTop = sheetRef.current?.getBoundingClientRect().top ?? window.innerHeight - 260;
+      const next = { top: Math.round(top + 8), bottom: Math.round(window.innerHeight - sheetTop + 8) };
+      setInsets((p) => (p.top === next.top && p.bottom === next.bottom ? p : next));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (hudRef.current) ro.observe(hudRef.current);
+    if (sheetRef.current) ro.observe(sheetRef.current);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
   const routeLabel = [bundle?.routeName, bundle?.routeType]
     .filter(Boolean)
     .join(" ")
@@ -754,29 +807,10 @@ function ActiveView({
 
   return (
     <>
-      {etaSeconds != null && Number.isFinite(etaSeconds) && target ? (
-        <CountdownBoard
-          etaSeconds={Math.round(etaSeconds)}
-          stopName={target.name}
-          studentName={firstName}
-          now={now}
-        />
-      ) : (
-        <section className={styles.board} aria-live="polite">
-          <div className={styles.eyebrow}>
-            <span className={styles.livedot} />
-            TRIP STARTED
-          </div>
-          <div className={styles.time}>
-            --:--
-            <small>min</small>
-          </div>
-          <div className={styles.where}>waiting for the bus&apos;s first location…</div>
-          {now && <NowLine text={now} />}
-        </section>
-      )}
-
       <LiveMap
+        full
+        insetTop={insets.top}
+        insetBottom={insets.bottom}
         bus={busPos ? [busPos.lng, busPos.lat] : null}
         destination={target ? [target.longitude, target.latitude] : null}
         speedKmh={busSpeedKmh}
@@ -786,66 +820,109 @@ function ActiveView({
         fixTime={busFixAt}
       />
 
-      {/* Driver strip — during a live run, calling the driver is one tap,
-          not a detour to the child profile. */}
-      {bundle?.driver?.name && (
-        <div className={styles.driverRow}>
-          <div className={styles.driverAvatar}>
-            {bundle.driver.photoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={bundle.driver.photoUrl} alt={bundle.driver.name} />
-            ) : (
-              getInitials(bundle.driver.name)[0]
-            )}
-          </div>
-          <div className={styles.driverMeta}>
-            <div className={styles.driverName}>{bundle.driver.name}</div>
-            <div className={styles.driverPlate}>{bundle.plateNumber ?? "—"}</div>
-          </div>
-          {bundle.driver.phone && (
-            <a
-              className={styles.driverCall}
-              href={`tel:${bundle.driver.phone.replace(/\s/g, "")}`}
-              aria-label={`Call ${bundle.driver.name}`}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3.1 19.5 19.5 0 01-6-6 19.8 19.8 0 01-3.1-8.7A2 2 0 014.1 2h3a2 2 0 012 1.7c.1.9.4 1.8.7 2.7a2 2 0 01-.5 2.1L8.1 9.9a16 16 0 006 6l1.4-1.2a2 2 0 012.1-.5c.9.3 1.8.6 2.7.7a2 2 0 011.7 2z" /></svg>
-              Call
-            </a>
-          )}
-        </div>
-      )}
-
-      <div className={styles.linehead}>
-        <h2>THE LINE{routeLabel ? ` · ${routeLabel}` : ""}</h2>
-        <a href={`/route?child=${student.id}`}>All stops</a>
+      <div className={styles.hud} ref={hudRef}>
+        {hud}
       </div>
 
-      <div className={styles.spine}>
-        <div className={styles.rail}>
-          <div
-            className={styles.railDone}
-            style={{
-              height: `${stops.length > 1 ? (reachedCount / stops.length) * 100 : 0}%`,
-            }}
+      <div className={styles.sheet} ref={sheetRef}>
+        {etaSeconds != null && Number.isFinite(etaSeconds) && target ? (
+          <CountdownBoard
+            etaSeconds={Math.round(etaSeconds)}
+            stopName={target.name}
+            studentName={firstName}
+            now={now}
           />
-        </div>
+        ) : (
+          <section className={styles.board} aria-live="polite">
+            <div className={styles.eyebrow}>
+              <span className={styles.livedot} />
+              TRIP STARTED
+            </div>
+            <div className={styles.time}>
+              --:--
+              <small>min</small>
+            </div>
+            <div className={styles.where}>waiting for the bus&apos;s first location…</div>
+            {now && <NowLine text={now} />}
+          </section>
+        )}
 
-        {stops.map((s) => {
-          const reachedAt = reachedStops[s.id];
-          const isMine = s.id === student.stopId;
-          const isNext = s.id === nextStopId;
-          const state = isMine ? "mine" : reachedAt ? "done" : isNext ? "bus" : "upcoming";
-          const meta = reachedAt
-            ? `PASSED ${timeLabel(reachedAt)}`
-            : isMine
-              ? `${student.name.toUpperCase()} · ${student.className}`
-              : isNext
-                ? "heading here now"
-                : s.etaMinutes != null
-                  ? `ETA ~${s.etaMinutes} min from start`
-                  : "upcoming";
-          return <RouteStop key={s.id} name={s.name} meta={meta} state={state} />;
-        })}
+        <div className={styles.sheetPanel}>
+        {bundle?.driver?.name && (
+          <div className={styles.driverRow}>
+            <div className={styles.driverAvatar}>
+              {bundle.driver.photoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={bundle.driver.photoUrl} alt={bundle.driver.name} />
+              ) : (
+                getInitials(bundle.driver.name)[0]
+              )}
+            </div>
+            <div className={styles.driverMeta}>
+              <div className={styles.driverName}>{bundle.driver.name}</div>
+              <div className={styles.driverPlate}>{bundle.plateNumber ?? "—"}</div>
+            </div>
+            {bundle.driver.phone && (
+              <a
+                className={styles.driverCall}
+                href={`tel:${bundle.driver.phone.replace(/\s/g, "")}`}
+                aria-label={`Call ${bundle.driver.name}`}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3.1 19.5 19.5 0 01-6-6 19.8 19.8 0 01-3.1-8.7A2 2 0 014.1 2h3a2 2 0 012 1.7c.1.9.4 1.8.7 2.7a2 2 0 01-.5 2.1L8.1 9.9a16 16 0 006 6l1.4-1.2a2 2 0 012.1-.5c.9.3 1.8.6 2.7.7a2 2 0 011.7 2z" /></svg>
+                Call
+              </a>
+            )}
+          </div>
+        )}
+
+          <button
+            type="button"
+            className={styles.lineToggle}
+            aria-expanded={lineOpen}
+            aria-controls="the-line"
+            onClick={() => setLineOpen((o) => !o)}
+          >
+            <span>THE LINE{routeLabel ? ` · ${routeLabel}` : ""}</span>
+            <span className={styles.lineCount}>
+              {reachedCount}/{stops.length} stops {lineOpen ? "▴" : "▾"}
+            </span>
+          </button>
+
+          {lineOpen && (
+            <div id="the-line" className={styles.sheetLine}>
+            <div className={styles.spine}>
+              <div className={styles.rail}>
+                <div
+                  className={styles.railDone}
+                  style={{
+                    height: `${stops.length > 1 ? (reachedCount / stops.length) * 100 : 0}%`,
+                  }}
+                />
+              </div>
+
+              {stops.map((s) => {
+                const reachedAt = reachedStops[s.id];
+                const isMine = s.id === student.stopId;
+                const isNext = s.id === nextStopId;
+                const state = isMine ? "mine" : reachedAt ? "done" : isNext ? "bus" : "upcoming";
+                const meta = reachedAt
+                  ? `PASSED ${timeLabel(reachedAt)}`
+                  : isMine
+                    ? `${student.name.toUpperCase()} · ${student.className}`
+                    : isNext
+                      ? "heading here now"
+                      : s.etaMinutes != null
+                        ? `ETA ~${s.etaMinutes} min from start`
+                        : "upcoming";
+                return <RouteStop key={s.id} name={s.name} meta={meta} state={state} />;
+              })}
+            </div>
+              <a className={styles.allStops} href={`/route?child=${student.id}`}>
+                All stops
+              </a>
+            </div>
+          )}
+        </div>
       </div>
     </>
   );

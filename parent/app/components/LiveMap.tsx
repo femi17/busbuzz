@@ -72,6 +72,9 @@ export default function LiveMap({
   breadcrumb = [],
   updatedAt = null,
   fixTime = null,
+  full = false,
+  insetTop = 0,
+  insetBottom = 0,
 }: {
   bus: LngLat | null;
   destination: LngLat | null;
@@ -81,6 +84,11 @@ export default function LiveMap({
   updatedAt?: number | null;
   /** Timestamp of the fix in `bus` (the phone's own clock), for smooth playback. */
   fixTime?: number | null;
+  /** Fill the screen (the live Track screen) with HUD overlays on top. */
+  full?: boolean;
+  /** Pixels hidden under the HUD at the top / the sheet + tab bar at the bottom (full mode). */
+  insetTop?: number;
+  insetBottom?: number;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -109,6 +117,14 @@ export default function LiveMap({
   const [ready, setReady] = useState(false);
   const [following, setFollowing] = useState(true);
   const [agoText, setAgoText] = useState<string | null>(null);
+
+  // Full screen: keep the camera's centre (the followed bus) in the visible
+  // gap between the HUD and the bottom sheet.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !full) return;
+    map.setPadding({ top: insetTop, bottom: insetBottom, left: 0, right: 0 });
+  }, [ready, full, insetTop, insetBottom]);
 
   const busLng = bus?.[0] ?? null;
   const busLat = bus?.[1] ?? null;
@@ -413,12 +429,15 @@ export default function LiveMap({
   }, [updatedAt]);
 
   return (
-    <div className={styles.map}>
+    <div
+      className={full ? `${styles.map} ${styles.mapFull}` : styles.map}
+      style={full ? ({ "--inset-bottom": `${insetBottom}px` } as React.CSSProperties) : undefined}
+    >
       <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
 
       {!ready && <FallbackMap />}
 
-      {speedKmh != null && (
+      {!full && speedKmh != null && (
         <div className={styles.speed}>
           {speedKmh < STOPPED_KMH ? "Stopped" : `${Math.round(speedKmh)} km/h`}
         </div>

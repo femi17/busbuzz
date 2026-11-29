@@ -112,44 +112,43 @@ const idle = {
 };
 
 function DemoActiveTrack() {
+  // Mirrors the live Track screen: full-screen map, HUD on top, card at the bottom.
   return (
-    <main className="app">
-      <header className={styles.greet}>
-          <div>
-            <h1>Good morning, {trip.parentName}</h1>
-            <div className={styles.sub}>{trip.studentName}&apos;s bus is on the way</div>
+    <main className={styles.liveScreen}>
+      <LiveMap
+        full
+        insetTop={68}
+        insetBottom={262}
+        bus={trip.bus}
+        destination={trip.destination}
+        speedKmh={trip.speedKmh}
+        updatedAt={Date.now()}
+      />
+      <div className={styles.hud}>
+        <div className={styles.hudBar}>
+          <div className={styles.hudKid}>
+            <div className={styles.avatar}>{trip.studentInitial}</div>
           </div>
-          <div className={styles.avatar}>{trip.studentInitial}</div>
-        </header>
-
+          <div className={styles.hudStatus}>
+            <span className={styles.livedot} />
+            <span className={styles.hudStatusText}>{trip.studentName} is on the bus</span>
+            <span className={styles.hudSpeed}>{trip.speedKmh} km/h</span>
+          </div>
+        </div>
+      </div>
+      <div className={styles.sheet}>
         <CountdownBoard
           etaSeconds={trip.etaSeconds}
           stopName={trip.stopName}
           studentName={trip.studentName}
         />
-
-        <LiveMap
-          bus={trip.bus}
-          destination={trip.destination}
-          speedKmh={trip.speedKmh}
-          updatedAt={Date.now()}
-        />
-
-        <div className={styles.linehead}>
-          <h2>THE LINE · {trip.routeLabel}</h2>
-          <a href="/route">All stops</a>
-        </div>
-
-        <div className={styles.spine}>
-          <div className={styles.rail}>
-            <div className={styles.railDone} />
+        <div className={styles.sheetPanel}>
+          <div className={styles.lineToggle}>
+            <span>THE LINE · {trip.routeLabel}</span>
+            <span className={styles.lineCount}>2/{trip.stops.length} stops ▾</span>
           </div>
-
-          {trip.stops.map((s, i) => (
-            <RouteStop key={i} {...s} />
-          ))}
         </div>
-
+      </div>
       <BottomNav active="track" childName={trip.studentName} />
     </main>
   );

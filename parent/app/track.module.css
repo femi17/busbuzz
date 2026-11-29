@@ -723,3 +723,149 @@ a.avatar { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   .zoneBanner { animation: none; }
 }
+
+/* ── Live trip: the whole screen is the map, a HUD on top (like Loota's
+   play page). Dark pills up top, the countdown + driver + the line in a
+   card above the tab bar. LiveMap sets --inset-bottom to the card's top. ── */
+.liveScreen {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #ede7d7;
+}
+.mapFull {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+}
+.mapFull .maptag { left: 12px; bottom: calc(var(--inset-bottom, 0px) + 2px); }
+.mapFull .followBtn { right: 12px; bottom: calc(var(--inset-bottom, 0px) + 34px); }
+.mapFull :global(.maplibregl-ctrl-bottom-right) { margin-bottom: var(--inset-bottom, 0px); }
+
+.hud {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 480px;
+  padding: max(8px, env(safe-area-inset-top)) 10px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.hud > * { pointer-events: auto; }
+.hud > .hudBar { pointer-events: none; }
+.hudBar { display: flex; align-items: center; gap: 8px; }
+.hudBar > * { pointer-events: auto; }
+.hudKid {
+  flex-shrink: 0;
+  padding: 3px;
+  border-radius: 16px;
+  background: var(--asphalt);
+  box-shadow: 0 6px 18px -6px rgba(26, 23, 18, 0.55);
+}
+.hudKid .avatar { width: 38px; height: 38px; font-size: 15px; }
+.hudKid .switcher { gap: 6px; }
+.hudKid .avatarActive { outline-offset: 0; }
+.hudStatus {
+  min-width: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 14px;
+  border-radius: 14px;
+  background: var(--asphalt);
+  color: var(--paper);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 6px 18px -6px rgba(26, 23, 18, 0.55);
+}
+.hudStatus .livedot { flex-shrink: 0; }
+.hudStatusText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hudSpeed {
+  flex-shrink: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: #cfc7b8;
+  white-space: nowrap;
+}
+.hud .pushCard,
+.hud .zoneBanner { margin: 0; }
+/* Over the map the translucent green would vanish; make it solid. */
+.hud .recap { margin-top: 0; background: #eef8f2; }
+
+.sheet {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 480px;
+  bottom: calc(78px + env(safe-area-inset-bottom));
+  padding: 0 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.sheet > * { pointer-events: auto; }
+.sheet .board {
+  padding: 15px 18px 14px;
+  border-radius: 20px;
+  box-shadow: 0 12px 28px -12px rgba(26, 23, 18, 0.6);
+}
+.sheet .time { font-size: 42px; margin: 8px 0 2px; }
+.sheet .now { margin-top: 10px; padding-top: 9px; }
+.sheetPanel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 10px 24px -14px rgba(26, 23, 18, 0.45);
+}
+.sheetPanel .driverRow {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+.lineToggle {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  background: none;
+  border: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  text-align: left;
+}
+.lineToggle:focus-visible { outline: 3px solid var(--danfo); outline-offset: -3px; }
+.lineCount { color: var(--danfo-deep); letter-spacing: 0.04em; white-space: nowrap; }
+.sheetLine {
+  max-height: 36dvh;
+  overflow-y: auto;
+  padding: 4px 14px 12px;
+  border-top: 1px solid var(--line);
+}
+.allStops {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--danfo-deep);
+}
