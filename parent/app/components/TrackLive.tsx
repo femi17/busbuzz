@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import styles from "../track.module.css";
-import CountdownBoard from "./CountdownBoard";
-import LiveMap from "./LiveMap";
+import CountdownBoard, { NowLine } from "./CountdownBoard";
+import LiveMap, { type MapStop } from "./LiveMap";
 import BottomNav from "./BottomNav";
 import PushToggle from "./PushToggle";
 import AbsenceToggle from "./AbsenceToggle";
@@ -39,6 +39,70 @@ type IdleInfo = {
   } | null;
   typicalStart: { MORNING: string | null; AFTERNOON: string | null };
 };
+
+// Within this of a stop and slower than STOPPED_KMH = "the bus is at <stop>".
+const AT_STOP_M = 150;
+const STOPPED_KMH = 3;
+
+/**
+ * One plain sentence for the parent about what is happening right now —
+ * the thing a parent would otherwise have to work out from the map.
+ */
+function describeNow(args: {
+  firstName: string;
+  attendance: AttendanceStatus;
+  routeType: "MORNING" | "AFTERNOON" | null | undefined;
+  schoolName: string | null;
+  stops: Array<{ id: string; name: string; latitude: number; longitude: number }>;
+  reachedStops: Record<string, string>;
+  nextStopId: string | null;
+  myStopId: string | null;
+  busPos: { lat: number; lng: number } | null;
+  busSpeedKmh: number | null;
+}): string | null {
+  const { firstName, attendance, routeType, schoolName, stops, reachedStops, nextStopId, myStopId, busPos, busSpeedKmh } = args;
+  if (!busPos) return null;
+  const school = schoolName ?? "school";
+
+  if (attendance === "DROPPED_OFF") {
+    return routeType === "AFTERNOON"
+      ? `${firstName} has been dropped off. That's the end of today's run.`
+      : `${firstName} has arrived at ${school}.`;
+  }
+
+  const stopped = busSpeedKmh != null && busSpeedKmh < STOPPED_KMH;
+  const atStop = stopped
+    ? stops.find((s) => haversineDistance(busPos.lat, busPos.lng, s.latitude, s.longitude) < AT_STOP_M)
+    : undefined;
+  const next = stops.find((s) => s.id === nextStopId);
+
+  if (attendance === "BOARDED") {
+    const dest = routeType === "AFTERNOON" ? "home" : school;
+    if (atStop) return `${firstName} is on the bus. It's stopped at ${atStop.name} picking up other children.`;
+    return next
+      ? `${firstName} is on the bus, heading to ${dest}. Next stop: ${next.name}.`
+      : `${firstName} is on the bus, heading to ${dest}.`;
+  }
+
+  if (attendance === "ABSENT") return `${firstName} was marked absent for this run.`;
+
+  const mine = stops.find((s) => s.id === myStopId);
+  if (mine && atStop?.id === mine.id) {
+    return `The bus is at your stop now. Please bring ${firstName} out to ${mine.name}.`;
+  }
+  if (mine && reachedStops[mine.id]) {
+    return `The bus is at ${mine.name}, your stop. Please bring ${firstName} out.`;
+  }
+  if (atStop) {
+    return `The bus is stopped at ${atStop.name}, picking up other children.`;
+  }
+  if (mine && next) {
+    const between = stops.findIndex((s) => s.id === mine.id) - stops.findIndex((s) => s.id === next.id);
+    if (between <= 0) return `Your stop is next. The bus is on its way to ${mine.name}.`;
+    return `The bus is on its way to ${next.name}. ${between} more ${between === 1 ? "stop" : "stops"} before ${firstName}'s.`;
+  }
+  return next ? `The bus is on its way to ${next.name}.` : "The bus is on the road.";
+}
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -476,6 +540,7 @@ export default function TrackLive({
           busPos={busPos}
           busSpeedKmh={busSpeedKmh}
           busUpdatedAt={busUpdatedAt}
+          attendance={attendance}
           breadcrumb={breadcrumb}
           reachedStops={reachedStops}
           reachedCount={reachedCount}
@@ -552,7 +617,9 @@ function ActiveView({
   reachedStops,
   reachedCount,
   nextStopId,
+  attendance,
 }: {
+  attendance: AttendanceStatus;
   etaSeconds: number | null;
   target: { name: string; latitude: number; longitude: number } | null;
   firstName: string;
@@ -572,6 +639,33 @@ function ActiveView({
     .join(" ")
     .toUpperCase();
 
+  const now = describeNow({
+    firstName,
+    attendance,
+    routeType: bundle?.routeType,
+    schoolName: student.schoolName,
+    stops,
+    reachedStops,
+    nextStopId,
+    myStopId: student.stopId,
+    busPos,
+    busSpeedKmh,
+  });
+
+  const mapStops: MapStop[] = stops.map((s) => ({
+    id: s.id,
+    name: s.name,
+    lngLat: [s.longitude, s.latitude],
+    state:
+      s.id === student.stopId
+        ? "mine"
+        : reachedStops[s.id]
+          ? "done"
+          : s.id === nextStopId
+            ? "next"
+            : "upcoming",
+  }));
+
   return (
     <>
       {etaSeconds != null && Number.isFinite(etaSeconds) && target ? (
@@ -579,6 +673,7 @@ function ActiveView({
           etaSeconds={Math.round(etaSeconds)}
           stopName={target.name}
           studentName={firstName}
+          now={now}
         />
       ) : (
         <section className={styles.board} aria-live="polite">
@@ -590,7 +685,8 @@ function ActiveView({
             --:--
             <small>min</small>
           </div>
-          <div className={styles.where}>waiting for the first GPS ping…</div>
+          <div className={styles.where}>waiting for the bus&apos;s first location…</div>
+          {now && <NowLine text={now} />}
         </section>
       )}
 
@@ -598,6 +694,7 @@ function ActiveView({
         bus={busPos ? [busPos.lng, busPos.lat] : null}
         destination={target ? [target.longitude, target.latitude] : null}
         speedKmh={busSpeedKmh}
+        stops={mapStops}
         breadcrumb={breadcrumb}
         updatedAt={busUpdatedAt}
       />

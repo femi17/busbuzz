@@ -199,5 +199,9 @@ export function env() {
     );
     process.exit(1);
   }
-  return { url, serviceKey, anonKey };
+  // Optional: road-following for the simulator (Mapbox Directions). Without
+  // it the buses drive straight lines between stops.
+  const mapboxToken =
+    get('NEXT_PUBLIC_MAPBOX_TOKEN') || get('EXPO_PUBLIC_MAPBOX_TOKEN') || get('MAPBOX_TOKEN') || null;
+  return { url, serviceKey, anonKey, mapboxToken };
 }

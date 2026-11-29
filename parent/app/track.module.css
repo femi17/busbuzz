@@ -99,13 +99,14 @@
   margin-top: 16px;
   border-radius: 24px;
   overflow: hidden;
-  height: 240px;
+  height: 300px;
   position: relative;
   background: #ede7d7;
   border: 1px solid var(--line);
 }
-.map :global(.mapboxgl-map) { position: absolute; inset: 0; }
-.map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Only the pre-load illustration fills the map — a bare ".map svg" rule
+   would also stretch the bus marker's SVG across the whole map. */
+.fallback { position: absolute; inset: 0; width: 100%; height: 100%; }
 .maptag {
   position: absolute;
   left: 14px;
@@ -584,4 +585,100 @@ a.avatar { text-decoration: none; }
   font-size: 16px;
   font-weight: 700;
   cursor: pointer;
+}
+
+/* ── live map: the bus ─────────────────────────────────────────────── */
+.busMarker {
+  width: 30px;
+  height: 52px;
+  z-index: 3;
+}
+/* Heading changes ease round like a bus turning a corner. */
+.busBody {
+  width: 30px;
+  height: 52px;
+  transition: transform 900ms cubic-bezier(0.4, 0, 0.2, 1);
+  transform-origin: 50% 50%;
+}
+.busBody svg { display: block; }
+/* Waiting at a stop: a slow green "doors open" ring around the bus. */
+.busStopped::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  border: 3px solid var(--signal);
+  animation: doors 1.8s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes doors {
+  0% { transform: scale(0.55); opacity: 0.9; }
+  100% { transform: scale(1.25); opacity: 0; }
+}
+
+/* ── live map: stops ───────────────────────────────────────────────── */
+.stopPin {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  box-shadow: 0 1px 3px rgba(26, 23, 18, 0.3);
+}
+.stopPin[data-state="done"] { background: var(--danfo); border-color: var(--danfo-deep); }
+.stopPin[data-state="next"] { border-color: var(--danfo-deep); background: #fff3d1; }
+/* The child's own stop is the landmark: bigger, ink, with a yellow core. */
+.stopPin[data-state="mine"] {
+  width: 22px;
+  height: 22px;
+  background: var(--danfo);
+  border: 5px solid var(--ink);
+}
+
+.followBtn {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 2;
+  background: var(--ink);
+  color: var(--paper);
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.followBtn:focus-visible { outline: 3px solid var(--danfo); outline-offset: 2px; }
+
+/* ── board: the plain-language "now" line ──────────────────────────── */
+.now {
+  position: relative;
+  z-index: 1;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(251, 247, 239, 0.18);
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.nowLabel {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: var(--danfo);
+  font-weight: 600;
+  flex: none;
+}
+.nowText {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--paper);
+  font-weight: 500;
 }

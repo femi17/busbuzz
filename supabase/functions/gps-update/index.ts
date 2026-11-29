@@ -288,8 +288,13 @@ Deno.serve(async (req: Request) => {
       for (let i = 0; i < stops.length; i++) {
         const stop = stops[i];
         const dist = haversineMeters(validated.lat, validated.lng, stop.latitude, stop.longitude);
-        // ETA at current speed (m/s); speed comes in m/s from expo-location.
-        const etaSeconds = validated.speed > 0.5 ? dist / validated.speed : Infinity;
+        // ETA at current speed. `speed` arrives in KM/H — the driver app's
+        // gpsService converts expo-location's m/s (×3.6) before sending, and
+        // the parent app displays it as km/h. Treating it as m/s made the
+        // "5 minutes away" alert fire for any stop within ~9 km (at 30 km/h),
+        // i.e. for every stop the moment the trip started.
+        const speedMs = validated.speed / 3.6;
+        const etaSeconds = speedMs > 0.5 ? dist / speedMs : Infinity;
 
         // ── Stage 1: approaching (~5 min away) ──
         const isApproaching =

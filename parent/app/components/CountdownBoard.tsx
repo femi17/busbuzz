@@ -23,10 +23,13 @@ export default function CountdownBoard({
   etaSeconds,
   stopName,
   studentName,
+  now,
 }: {
   etaSeconds: number;
   stopName: string;
   studentName: string;
+  /** One plain sentence about what the bus is doing right now. */
+  now?: string | null;
 }) {
   const [remaining, setRemaining] = useState(etaSeconds);
 
@@ -53,6 +56,16 @@ export default function CountdownBoard({
       <div className={styles.where}>
         at <b>{stopName}</b> · {studentName}&apos;s stop
       </div>
+      {now && <NowLine text={now} />}
     </section>
+  );
+}
+
+export function NowLine({ text }: { text: string }) {
+  return (
+    <div className={styles.now}>
+      <span className={styles.nowLabel}>NOW</span>
+      <span className={styles.nowText}>{text}</span>
+    </div>
   );
 }

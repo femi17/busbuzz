@@ -40,12 +40,22 @@ self.addEventListener("push", function (event) {
   } catch {
     data = { title: "BusBuzz", body: event.data.text() };
   }
+  const type = (data.data && data.data.type) || data.tag;
+  const urgent = type === "arrival" || type === "sos";
   const options = {
     body: data.body,
     icon: data.icon || "/icon-192.png",
     badge: "/icon-192.png",
-    vibrate: [90, 40, 90],
+    // A notification that REPLACES an earlier one with the same tag is shown
+    // silently unless renotify is set — every "approach"/"arrival" on a trip
+    // shares a tag, so without this only the first alert ever made a sound.
     tag: data.tag,
+    renotify: Boolean(data.tag),
+    silent: false,
+    // Long enough to feel in a pocket; the arrival/SOS buzz is unmistakable.
+    vibrate: urgent ? [400, 150, 400, 150, 600] : [250, 120, 250],
+    // "Your bus is here" stays on screen until the parent dismisses it.
+    requireInteraction: urgent,
     data: { url: data.url || "/", ...data.data },
   };
   event.waitUntil(

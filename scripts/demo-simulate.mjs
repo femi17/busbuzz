@@ -1,22 +1,31 @@
 // Move the demo fleet by driving the REAL BusBuzz pipeline — so the admin Live
 // Map and parent notifications behave exactly as they would in production.
 //
-//   node --env-file=.env.local scripts/demo-simulate.mjs            # one full run
-//   node --env-file=.env.local scripts/demo-simulate.mjs --loop     # keep looping
-//   node --env-file=.env.local scripts/demo-simulate.mjs --bus=1    # single bus
-//   node --env-file=.env.local scripts/demo-simulate.mjs --speed=2  # 2x faster
+//   node scripts/demo-simulate.mjs            # one full run of every bus
+//   node scripts/demo-simulate.mjs --loop     # keep looping (always-moving demo)
+//   node scripts/demo-simulate.mjs --bus=1    # a single bus
+//   node scripts/demo-simulate.mjs --speed=2  # 2x faster (rehearsals)
 //
-// For each bus it mints a real DRIVER session (the same generateLink+verifyOtp
-// dance driver-login does internally), calls start-trip, streams gps-update
-// along the route's stops, then end-trip. The geofence folded into gps-update
-// fires the "approaching"/"arrived" pushes to parents automatically.
+// Each bus behaves like a real school run:
+//   • drives the actual ROADS between its stops (Mapbox Directions; falls back
+//     to straight lines if no token / no route) at a Lagos-traffic pace,
+//     easing off as it nears each stop
+//   • reports GPS every 5s like the driver app (speed in km/h, same as the app)
+//   • waits ~20s at every stop with speed 0 and BOARDS that stop's children
+//     (mark-attendance → "Tomiwa has boarded the bus" push), then drops
+//     everyone off at the school gate (last stop)
+//
+// It mints a real DRIVER session (the generateLink+verifyOtp dance
+// driver-login does internally) and calls start-trip / gps-update /
+// mark-attendance / end-trip. gps-update's geofence fires the "about 5
+// minutes away" and "bus has arrived" pushes to parents by itself.
 //
 // Ctrl+C cleanly ends any trips in progress so no bus is left "active".
 
 import { createClient } from '@supabase/supabase-js';
 import { ROUTES, routeId, busId, env } from './demo-config.mjs';
 
-const { url, serviceKey, anonKey } = env();
+const { url, serviceKey, anonKey, mapboxToken } = env();
 const admin = createClient(url, serviceKey, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
@@ -27,18 +36,17 @@ const LOOP = args.includes('--loop');
 const SPEED = Number((args.find((a) => a.startsWith('--speed=')) || '').split('=')[1]) || 1;
 const ONLY_BUS = Number((args.find((a) => a.startsWith('--bus=')) || '').split('=')[1]) || 0;
 
-// gps-update enforces a 3000ms minimum between pings for a trip; stay above it.
-const TICK_MS = 3300;
-// Distance covered per ping. Larger = faster route completion (and bigger
-// marker hops). --speed scales it so a demo can be sped up on the fly.
-const STEP_METERS = 220 * SPEED;
+// ── Pace ─────────────────────────────────────────────────────────────────
+const TICK_MS = 5000; // one GPS fix every 5s (gps-update rejects < 3s apart)
+const CRUISE_KMH = 28 * SPEED; // typical Lagos residential-road pace
+const SLOW_ZONE_M = 180; // ease off approaching a stop…
+const SLOW_FACTOR = 0.5; // …to half speed
+const DWELL_MS = Math.max(TICK_MS * 2, 20000 / SPEED); // doors open at each stop
 
 let stopping = false;
 const active = new Map(); // tripId -> { token, name }
 
-function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
-}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function haversine(a, b) {
   const R = 6_371_000;
@@ -93,6 +101,66 @@ async function mintDriverToken(email) {
   return v.session.access_token;
 }
 
+// ── Road geometry ────────────────────────────────────────────────────────
+const legCache = new Map(); // "lng,lat;lng,lat" -> [{lat,lng}...]
+
+async function roadLeg(A, B) {
+  const key = `${A.lng},${A.lat};${B.lng},${B.lat}`;
+  if (legCache.has(key)) return legCache.get(key);
+  let pts = [A, B];
+  if (mapboxToken) {
+    try {
+      const res = await fetch(
+        `https://api.mapbox.com/directions/v5/mapbox/driving/${key}` +
+          `?geometries=geojson&overview=full&access_token=${mapboxToken}`,
+      );
+      const json = await res.json();
+      const coords = json?.routes?.[0]?.geometry?.coordinates;
+      const roadM = json?.routes?.[0]?.distance ?? Infinity;
+      // A stop that snaps onto a one-way/dead-end street can come back as a
+      // huge detour (480 m apart → 20 km by road). Drive straight instead.
+      const sane = roadM <= Math.max(3 * haversine(A, B), haversine(A, B) + 1000);
+      if (Array.isArray(coords) && coords.length >= 2 && sane) {
+        pts = coords.map(([lng, lat]) => ({ lng, lat }));
+        // Start/end exactly on the stops so the geofence sees them.
+        pts[0] = A;
+        pts[pts.length - 1] = B;
+      }
+    } catch {
+      // straight line it is
+    }
+  }
+  legCache.set(key, pts);
+  return pts;
+}
+
+// Walk a polyline, yielding one point every `stepFor(remainingToEnd)` metres.
+function* walk(poly, stepFor) {
+  const segLen = [];
+  let total = 0;
+  for (let i = 1; i < poly.length; i++) {
+    const d = haversine(poly[i - 1], poly[i]);
+    segLen.push(d);
+    total += d;
+  }
+  let travelled = 0;
+  while (travelled < total) {
+    travelled = Math.min(total, travelled + stepFor(total - travelled));
+    let acc = 0;
+    for (let i = 0; i < segLen.length; i++) {
+      if (acc + segLen[i] >= travelled) {
+        const t = segLen[i] === 0 ? 1 : (travelled - acc) / segLen[i];
+        const a = poly[i];
+        const b = poly[i + 1];
+        yield { lat: a.lat + (b.lat - a.lat) * t, lng: a.lng + (b.lng - a.lng) * t, left: total - travelled };
+        break;
+      }
+      acc += segLen[i];
+    }
+  }
+}
+
+// ── Trip lifecycle ───────────────────────────────────────────────────────
 async function endActiveTripForBus(route, token) {
   const { data } = await admin
     .from('trips')
@@ -105,19 +173,12 @@ async function endActiveTripForBus(route, token) {
 }
 
 async function startTrip(route, token) {
-  let res = await callFn('start-trip', token, {
-    busId: busId(route.index),
-    routeId: routeId(route.index),
-    direction: 'MORNING',
-  });
+  const body = { busId: busId(route.index), routeId: routeId(route.index), direction: 'MORNING' };
+  let res = await callFn('start-trip', token, body);
   // Stale ACTIVE trip from a previous run — clear it and retry once.
   if (res.status === 409) {
     await endActiveTripForBus(route, token);
-    res = await callFn('start-trip', token, {
-      busId: busId(route.index),
-      routeId: routeId(route.index),
-      direction: 'MORNING',
-    });
+    res = await callFn('start-trip', token, body);
   }
   if (res.status !== 201 || !res.json?.data) {
     console.error(`✗ [${route.name}] start-trip failed (${res.status}):`, res.json?.error ?? res.json);
@@ -127,14 +188,13 @@ async function startTrip(route, token) {
   return { id: trip.id, stops: trip.route?.stops ?? [] };
 }
 
-async function ping(route, token, tripId, point) {
-  const speed = 8 + Math.random() * 4; // plausible 8–12 m/s regardless of compression
+async function ping(route, token, tripId, point, speedKmh) {
   const res = await callFn('gps-update', token, {
     tripId,
     busId: busId(route.index),
     lat: point.lat,
     lng: point.lng,
-    speed,
+    speed: speedKmh, // km/h — same unit the driver app sends
     timestamp: new Date().toISOString(),
     deviceId: route.bus.deviceId,
   });
@@ -144,29 +204,90 @@ async function ping(route, token, tripId, point) {
   }
 }
 
+async function mark(route, token, tripId, student, status) {
+  const res = await callFn('mark-attendance', token, { tripId, studentId: student.id, status });
+  if (res.status >= 300) {
+    console.error(`  ✗ [${route.name}] ${status} ${student.name}: ${res.json?.error ?? res.status}`);
+  } else {
+    console.log(`  [${route.name}] ${status === 'BOARDED' ? '↑ boarded' : '↓ dropped off'}: ${student.name}`);
+  }
+}
+
+// Sit at a stop with the doors open, pinging speed 0 like a parked bus.
+async function dwell(route, token, tripId, stop, onDoorsOpen) {
+  const until = Date.now() + DWELL_MS;
+  let first = true;
+  while (!stopping && Date.now() < until) {
+    await ping(route, token, tripId, stop, 0);
+    if (first) {
+      first = false;
+      await onDoorsOpen();
+    }
+    await sleep(TICK_MS);
+  }
+}
+
 async function driveRoute(route, token, trip) {
-  const pts = [...trip.stops]
+  const stops = [...trip.stops]
     .sort((a, b) => a.sequence - b.sequence)
-    .map((s) => ({ lat: s.latitude, lng: s.longitude, name: s.name }));
-  if (pts.length === 0) return;
+    .map((s) => ({ id: s.id, lat: s.latitude, lng: s.longitude, name: s.name }));
+  if (stops.length === 0) return;
 
-  await ping(route, token, trip.id, pts[0]);
-  await sleep(TICK_MS);
+  const { data: riders } = await admin
+    .from('students')
+    .select('id, name, stop_id')
+    .eq('route_id', routeId(route.index))
+    .eq('is_active', true);
+  const onBoard = [];
+  const lastIndex = stops.length - 1;
 
-  for (let i = 1; i < pts.length && !stopping; i++) {
-    const A = pts[i - 1];
-    const B = pts[i];
-    const n = Math.max(1, Math.ceil(haversine(A, B) / STEP_METERS));
-    for (let k = 1; k <= n && !stopping; k++) {
-      const t = k / n;
-      await ping(route, token, trip.id, {
-        lat: A.lat + (B.lat - A.lat) * t,
-        lng: A.lng + (B.lng - A.lng) * t,
-      });
-      if (k === n) console.log(`  [${route.name}] reached ${B.name}`);
+  const doorsOpen = async (i) => {
+    if (i === lastIndex) {
+      // School gate: everyone off.
+      for (const s of onBoard.splice(0)) await mark(route, token, trip.id, s, 'DROPPED_OFF');
+      return;
+    }
+    for (const s of (riders ?? []).filter((r) => r.stop_id === stops[i].id)) {
+      await mark(route, token, trip.id, s, 'BOARDED');
+      onBoard.push(s);
+    }
+  };
+
+  console.log(`  [${route.name}] at ${stops[0].name}`);
+  await dwell(route, token, trip.id, stops[0], () => doorsOpen(0));
+
+  for (let i = 1; i < stops.length && !stopping; i++) {
+    const leg = await roadLeg(stops[i - 1], stops[i]);
+    const legKm = (haversineLen(leg) / 1000).toFixed(1);
+    console.log(`  [${route.name}] → ${stops[i].name} (${legKm} km by road)`);
+
+    for (const p of walk(leg, (left) => stepMetres(left))) {
+      if (stopping) return;
+      const kmh = left2kmh(p.left);
+      await ping(route, token, trip.id, p, kmh);
       await sleep(TICK_MS);
     }
+    if (stopping) return;
+    console.log(`  [${route.name}] at ${stops[i].name}`);
+    await dwell(route, token, trip.id, stops[i], () => doorsOpen(i));
   }
+}
+
+function haversineLen(poly) {
+  let d = 0;
+  for (let i = 1; i < poly.length; i++) d += haversine(poly[i - 1], poly[i]);
+  return d;
+}
+
+// Speed for this tick: cruise ±12%, half speed in the last stretch to a stop.
+function left2kmh(metresLeft) {
+  const jitter = 0.88 + Math.random() * 0.24;
+  const base = metresLeft < SLOW_ZONE_M ? CRUISE_KMH * SLOW_FACTOR : CRUISE_KMH;
+  return Math.round(base * jitter * 10) / 10;
+}
+function stepMetres(metresLeft) {
+  const kmh = metresLeft < SLOW_ZONE_M ? CRUISE_KMH * SLOW_FACTOR : CRUISE_KMH;
+  return (kmh / 3.6) * (TICK_MS / 1000);
 }
 
 async function runBus(route) {
@@ -180,7 +301,7 @@ async function runBus(route) {
     await callFn('end-trip', token, { tripId: trip.id });
     active.delete(trip.id);
     console.log(`■ [${route.name}] trip ended`);
-    if (LOOP && !stopping) await sleep(4000);
+    if (LOOP && !stopping) await sleep(15000);
   } while (LOOP && !stopping);
 }
 
@@ -189,9 +310,7 @@ async function cleanup() {
   stopping = true;
   console.log('\nStopping — ending active trips…');
   await Promise.all(
-    [...active.entries()].map(([tripId, { token }]) =>
-      callFn('end-trip', token, { tripId }),
-    ),
+    [...active.entries()].map(([tripId, { token }]) => callFn('end-trip', token, { tripId })),
   );
   process.exit(0);
 }
@@ -205,10 +324,13 @@ async function main() {
     process.exit(1);
   }
   console.log(
-    `Simulating ${routes.length} bus(es)  ` +
-      `[tick ${TICK_MS}ms, step ${STEP_METERS}m${LOOP ? ', looping' : ''}]\n`,
+    `Simulating ${routes.length} bus(es) at ~${CRUISE_KMH} km/h, ` +
+      `${Math.round(DWELL_MS / 1000)}s at each stop` +
+      `${mapboxToken ? ', following roads' : ', straight lines (no Mapbox token)'}` +
+      `${LOOP ? ', looping' : ''}\n`,
   );
-  await Promise.all(routes.map(runBus));
+  // Stagger departures so the fleet doesn't move in lockstep.
+  await Promise.all(routes.map((r, i) => sleep(i * 7000).then(() => runBus(r))));
   console.log('\nAll trips complete.');
   process.exit(0);
 }
