@@ -23,6 +23,7 @@ import {
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { LiveStatusWidget } from './LiveStatusWidget';
 import { createClient } from '@/lib/supabase';
+import { isMapHome, OPEN_NAV_EVENT } from './DashboardShell';
 
 type NavItem = {
   label: string;
@@ -44,6 +45,15 @@ export function Sidebar({
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  // Full-screen map home: no rail/top bar; the drawer opens from the map's menu button.
+  const mapHome = isMapHome(pathname, userRole);
+  const drawerOnly = mapHome ? '' : 'lg:hidden ';
+
+  useEffect(() => {
+    const onOpen = () => setOpen(true);
+    window.addEventListener(OPEN_NAV_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_NAV_EVENT, onOpen);
+  }, []);
 
   // Close the mobile drawer whenever the route changes (covers taps on nav
   // items, the Settings link, and sign-out all in one place).
@@ -241,12 +251,15 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop rail — fixed, always visible from lg up */}
+      {/* Desktop rail — fixed, always visible from lg up (not on the map home) */}
+      {!mapHome && (
       <aside className="hidden lg:flex fixed left-0 top-0 h-screen w-[220px] flex-col bg-night border-r border-white/[0.06] z-40">
         {railBody}
       </aside>
+      )}
 
       {/* Mobile top bar — holds the brand and the hamburger */}
+      {!mapHome && (
       <header className="lg:hidden fixed top-0 left-0 right-0 h-14 z-30 flex items-center justify-between bg-night border-b border-white/[0.07] pl-4 pr-2">
         <div className="flex items-center gap-2.5">
           <span className="flex items-center justify-center w-7 h-7 rounded-full bg-amber text-night shrink-0 shadow-[0_0_0_1px_rgba(255,201,0,0.35)]">
@@ -267,10 +280,11 @@ export function Sidebar({
           <Menu size={22} strokeWidth={2} />
         </button>
       </header>
+      )}
 
       {/* Mobile drawer backdrop */}
       <div
-        className={`lg:hidden fixed inset-0 z-40 bg-black/60 transition-opacity duration-200 motion-reduce:transition-none ${
+        className={`${drawerOnly}fixed inset-0 z-40 bg-black/60 transition-opacity duration-200 motion-reduce:transition-none ${
           open ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
         onClick={() => setOpen(false)}
@@ -283,7 +297,7 @@ export function Sidebar({
         role="dialog"
         aria-modal="true"
         aria-label="Navigation menu"
-        className={`lg:hidden fixed left-0 top-0 h-screen w-[264px] max-w-[82%] flex flex-col bg-night border-r border-white/[0.06] z-50 transition-transform duration-200 ease-out motion-reduce:transition-none ${
+        className={`${drawerOnly}fixed left-0 top-0 h-screen w-[264px] max-w-[82%] flex flex-col bg-night border-r border-white/[0.06] z-50 transition-transform duration-200 ease-out motion-reduce:transition-none ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
       >

@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase-server';
 import { Sidebar } from '@/components/dashboard/Sidebar';
-import { WhatsAppButton } from '@/components/dashboard/WhatsAppButton';
+import { DashboardShell } from '@/components/dashboard/DashboardShell';
 
 export default async function DashboardLayout({
   children,
@@ -37,10 +37,7 @@ export default async function DashboardLayout({
   return (
     <div className="flex h-screen w-full overflow-hidden bg-canvas">
       <Sidebar schoolName={schoolName} schoolLogoUrl={schoolLogoUrl} adminName={adminName} userRole={userRole} />
-      <main className="ml-0 lg:ml-[220px] flex-1 overflow-y-auto min-h-screen bg-canvas p-4 pt-[70px] lg:p-6 lg:pt-6">
-        {children}
-      </main>
-      <WhatsAppButton />
+      <DashboardShell userRole={userRole}>{children}</DashboardShell>
     </div>
   );
 }

@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import type { Map as MapLibreMap, Marker, Popup } from 'maplibre-gl';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { RotateCcw } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import { createBusMarker, type BusMarker } from '@/lib/bus-marker';
 import { loadRoutePath } from '@/lib/road-path';
@@ -32,6 +31,9 @@ type BusEntry = {
   /** Newest fix applied — older poll results never drag the bus backwards. */
   fixTime: number;
 };
+
+/** Fleet status for the HUD. `refresh` re-checks trips now. */
+export type FleetStatus = { loading: boolean; busCount: number; lastFix: number | null; refresh: () => void };
 
 /** Ask the map to centre on (and follow) a bus. `n` makes repeat clicks count. */
 export type BusFocus = { busId: string; n: number } | null;
@@ -91,12 +93,14 @@ export function BentoLiveMap({
   schoolAddress,
   focus = null,
   padding,
+  onStatus,
 }: {
   schoolLat?: number | null;
   schoolLng?: number | null;
   schoolAddress?: string | null;
   focus?: BusFocus;
   padding?: { top: number; right: number; bottom: number; left: number };
+  onStatus?: (s: FleetStatus) => void;
 }) {
   const hasSchoolLocation = typeof schoolLat === 'number' && typeof schoolLng === 'number';
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -108,7 +112,6 @@ export function BentoLiveMap({
   const followBusIdRef = useRef<string | null>(null);
   const [busCount, setBusCount] = useState(0);
   const [lastFix, setLastFix] = useState<number | null>(null);
-  const [, setTick] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [mapReady, setMapReady] = useState(false);
   const [notTracking, setNotTracking] = useState<string | null>(null);
@@ -361,12 +364,10 @@ export function BentoLiveMap({
     if (!entry.popup.isOpen()) entry.marker.togglePopup();
   }, [focus, mapReady]);
 
-  // Tick the "last fix" label once a second.
+  // Report fleet status to the HUD.
   useEffect(() => {
-    if (!lastFix) return;
-    const id = setInterval(() => setTick((n) => n + 1), 1000);
-    return () => clearInterval(id);
-  }, [lastFix]);
+    onStatus?.({ loading: isLoading, busCount, lastFix, refresh: () => void loadBusPositions() });
+  }, [onStatus, isLoading, busCount, lastFix, loadBusPositions]);
 
   return (
     <div className="bb-fullmap absolute inset-0">
@@ -378,34 +379,6 @@ export function BentoLiveMap({
         </div>
       )}
 
-      {/* Fleet status, sitting beside the zoom controls */}
-      <div className="absolute bottom-[66px] lg:bottom-[10px] left-[52px] z-10 flex items-center gap-2 bg-white/95 backdrop-blur rounded-[var(--radius-chip)] pl-3 pr-1 py-1 shadow-[var(--shadow-float)]">
-        {isLoading ? (
-          <span className="text-[12px] text-sub">Finding buses…</span>
-        ) : (
-          <>
-            <span
-              className={`w-[6px] h-[6px] rounded-full ${busCount > 0 ? 'bg-green animate-pulse-dot' : 'bg-sub/50'}`}
-              aria-hidden
-            />
-            <span className="text-[12px] font-medium text-ink">
-              {busCount === 0 ? 'No buses on the road' : `${busCount} ${busCount === 1 ? 'bus' : 'buses'} on the road`}
-            </span>
-            {lastFix && (
-              <span className="board-figure text-[11px] text-sub hidden sm:inline">· {relativeTime(lastFix)}</span>
-            )}
-          </>
-        )}
-        <button
-          type="button"
-          onClick={loadBusPositions}
-          className="ml-1 grid place-items-center w-7 h-7 rounded-full text-sub hover:text-ink hover:bg-canvas transition-colors duration-100 focus-visible:outline-2 focus-visible:outline-ink"
-          aria-label="Refresh buses"
-          title="Refresh buses"
-        >
-          <RotateCcw size={13} />
-        </button>
-      </div>
     </div>
   );
 }

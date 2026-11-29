@@ -225,10 +225,3 @@ body {
 /* No GPS for a while: greyed out, plate says so via the popup. */
 .bb-bus.is-lost .bb-bus-body { filter: grayscale(1) opacity(0.55); }
 .bb-bus.is-lost .bb-bus-plate { background: #9CA3AF; }
-
-/* Dashboard full-bleed map: on phones the folded trips sheet sits along the
-   bottom edge, so lift the map controls above it. */
-@media (max-width: 1023.98px) {
-  .bb-fullmap .maplibregl-ctrl-bottom-left,
-  .bb-fullmap .maplibregl-ctrl-bottom-right { margin-bottom: 56px; }
-}

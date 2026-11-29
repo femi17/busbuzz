@@ -75,7 +75,8 @@ export function TodaysTripsCard({
     <div className={bare ? "p-5 flex flex-col h-full min-h-0" : "bg-surface shadow-[var(--shadow-card)] rounded-[var(--radius-card)] p-5 flex flex-col h-[400px] hover:shadow-[var(--shadow-float)] hover:-translate-y-0.5 transition-all duration-200"}>
       {/* Header */}
       <div className="flex items-center justify-between mb-4 shrink-0">
-        <span className="text-[14px] font-semibold text-ink">Today&apos;s Trips</span>
+        {/* In the map overlay the panel already carries the title. */}
+        {bare ? <span className="text-[12px] text-sub">Tap a live trip to follow its bus</span> : <span className="text-[14px] font-semibold text-ink">Today&apos;s Trips</span>}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
             <button
