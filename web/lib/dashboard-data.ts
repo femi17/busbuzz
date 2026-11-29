@@ -93,7 +93,7 @@ export async function fetchDashboardData(supabase: SupabaseClient<any>): Promise
     supabase.from('routes').select('*', { count: 'exact', head: true }),
     supabase.from('trips').select('*', { count: 'exact', head: true }).eq('status', 'ACTIVE').gte('started_at', todayStart).lt('started_at', todayEnd),
     supabase.from('trips').select('*', { count: 'exact', head: true }).eq('status', 'COMPLETED').gte('started_at', todayStart).lt('started_at', todayEnd),
-    supabase.from('trips').select('id, started_at, status, bus:buses(plate_number), route:routes(name)').gte('started_at', todayStart).lt('started_at', todayEnd).order('started_at', { ascending: false }),
+    supabase.from('trips').select('id, bus_id, started_at, ended_at, status, direction, bus:buses(plate_number), route:routes(name)').gte('started_at', todayStart).lt('started_at', todayEnd).order('started_at', { ascending: false }),
     // .eq('students.is_active', true) filters the embedded count without
     // dropping routes that currently have zero active students (that would
     // need students!inner instead, which excludes the parent row entirely).

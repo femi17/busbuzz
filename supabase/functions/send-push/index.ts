@@ -148,18 +148,22 @@ async function sendWebPush(
     vapidKeys,
   });
 
-  // The PWA's sw.js reads { title, body, tag, url, data }. SOS/arrival
-  // alerts land on the Track screen; everything else opens Alerts.
+  // The PWA's sw.js reads { title, body, tag, url, data }.
   const dataType = (validated.data?.type as string | undefined) ?? '';
+  // Bus-movement alerts open the live map; everything else opens Alerts.
+  const TRACK_TYPES = new Set(['sos', 'trip-started', 'approach', 'zone', 'arrival', 'next-stop']);
   const payload = JSON.stringify({
     title: validated.title,
     body: validated.body,
     tag: dataType || validated.channelId || 'trip-updates',
-    url: dataType === 'sos' || dataType === 'trip-started' ? '/' : '/alerts',
+    url: TRACK_TYPES.has(dataType) ? '/' : '/alerts',
     data: validated.data ?? {},
   });
+  // High urgency = delivered straight away even when the phone is dozing.
   const urgency =
-    validated.channelId === 'arrival-alarm' ? webpush.Urgency.High : webpush.Urgency.Normal;
+    validated.channelId === 'arrival-alarm' || dataType === 'zone'
+      ? webpush.Urgency.High
+      : webpush.Urgency.Normal;
 
   let sent = 0;
   let failed = 0;

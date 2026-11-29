@@ -118,7 +118,9 @@ export const ROUTES = [
     bus: { plate: 'CRW-05', deviceId: 'demo-device-5', capacity: 30 },
     driver: { name: 'Peter Eze', phone: '+2348100000005', email: 'demo-driver-5@busbuzz.local' },
     stops: [
-      { name: 'Iyana-Ejigbo Bus Stop', latitude: 6.5560, longitude: 3.3120 },
+      // Moved from 6.5560,3.3120: that spot has no direct road south to the
+      // next stop (Mapbox routed 20 km round), so the bus cut across buildings.
+      { name: 'Iyana-Ejigbo Bus Stop', latitude: 6.5632, longitude: 3.3030 },
       { name: 'Egbe-Isolo Road', latitude: 6.5535, longitude: 3.3085 },
       { name: 'Ejigbo Bus Stop', latitude: 6.5510, longitude: 3.3050 },
       GATE,

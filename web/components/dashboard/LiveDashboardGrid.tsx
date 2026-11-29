@@ -5,7 +5,7 @@ import { Bus, GraduationCap, Navigation, Clock } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import { fetchDashboardData, type DashboardData } from '@/lib/dashboard-data';
 import { StatCard } from './StatCard';
-import { BentoLiveMap } from './BentoLiveMap';
+import { BentoLiveMap, type BusFocus } from './BentoLiveMap';
 import { TodaysTripsCard } from './TodaysTripsCard';
 import { TripActivityChart } from './TripActivityChart';
 import { AttendanceDonut } from './AttendanceDonut';
@@ -27,6 +27,8 @@ export function LiveDashboardGrid({
   schoolAddress: string | null;
 }) {
   const [data, setData] = useState<DashboardData>(initial);
+  // Clicking a live trip in Today's Trips focuses that bus on the map.
+  const [focus, setFocus] = useState<BusFocus>(null);
   const inFlight = useRef(false);
 
   useEffect(() => {
@@ -106,10 +108,13 @@ export function LiveDashboardGrid({
 
       {/* Row 2: Live map + trips list */}
       <div className="col-span-12 lg:col-span-7">
-        <BentoLiveMap schoolLat={schoolLat} schoolLng={schoolLng} schoolAddress={schoolAddress} />
+        <BentoLiveMap schoolLat={schoolLat} schoolLng={schoolLng} schoolAddress={schoolAddress} focus={focus} />
       </div>
       <div className="col-span-12 lg:col-span-5">
-        <TodaysTripsCard trips={data.trips} />
+        <TodaysTripsCard
+          trips={data.trips}
+          onFocusBus={(busId) => setFocus((prev) => ({ busId, n: (prev?.n ?? 0) + 1 }))}
+        />
       </div>
 
       {/* Row 3: Charts + routes */}

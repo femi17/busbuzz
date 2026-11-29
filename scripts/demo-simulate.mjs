@@ -18,7 +18,8 @@
 // It mints a real DRIVER session (the generateLink+verifyOtp dance
 // driver-login does internally) and calls start-trip / gps-update /
 // mark-attendance / end-trip. gps-update's geofence fires the "about 5
-// minutes away" and "bus has arrived" pushes to parents by itself.
+// minutes away", "in your zone — get ready" and "the bus is here" pushes
+// to parents by itself.
 //
 // Ctrl+C cleanly ends any trips in progress so no bus is left "active".
 
@@ -109,25 +110,32 @@ async function roadLeg(A, B) {
   if (legCache.has(key)) return legCache.get(key);
   let pts = [A, B];
   if (mapboxToken) {
-    try {
-      const res = await fetch(
-        `https://api.mapbox.com/directions/v5/mapbox/driving/${key}` +
-          `?geometries=geojson&overview=full&access_token=${mapboxToken}`,
-      );
-      const json = await res.json();
-      const coords = json?.routes?.[0]?.geometry?.coordinates;
-      const roadM = json?.routes?.[0]?.distance ?? Infinity;
-      // A stop that snaps onto a one-way/dead-end street can come back as a
-      // huge detour (480 m apart → 20 km by road). Drive straight instead.
-      const sane = roadM <= Math.max(3 * haversine(A, B), haversine(A, B) + 1000);
-      if (Array.isArray(coords) && coords.length >= 2 && sane) {
-        pts = coords.map(([lng, lat]) => ({ lng, lat }));
-        // Start/end exactly on the stops so the geofence sees them.
-        pts[0] = A;
-        pts[pts.length - 1] = B;
+    // Same rules as the parent app's lib/road-path.ts, so the bus drives
+    // exactly the road the parent's map draws: the shortest driving route;
+    // if that's a silly detour (a stop on a one-way / dead-end street), the
+    // walking network; a straight line only as the last resort.
+    const straight = haversine(A, B);
+    const sane = (d) => d <= Math.max(3.5 * straight, straight + 1000);
+    for (const profile of ['driving', 'walking']) {
+      try {
+        const res = await fetch(
+          `https://api.mapbox.com/directions/v5/mapbox/${profile}/${key}` +
+            `?alternatives=true&geometries=geojson&overview=full&access_token=${mapboxToken}`,
+        );
+        const json = await res.json();
+        const best = (json?.routes ?? [])
+          .filter((r) => r?.geometry?.coordinates?.length >= 2)
+          .sort((x, y) => x.distance - y.distance)[0];
+        if (best && sane(best.distance)) {
+          pts = best.geometry.coordinates.map(([lng, lat]) => ({ lng, lat }));
+          // Start/end exactly on the stops so the geofence sees them.
+          pts[0] = A;
+          pts[pts.length - 1] = B;
+          break;
+        }
+      } catch {
+        // try the next profile / straight line
       }
-    } catch {
-      // straight line it is
     }
   }
   legCache.set(key, pts);

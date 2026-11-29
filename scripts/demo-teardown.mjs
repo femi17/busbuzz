@@ -64,6 +64,7 @@ async function main() {
   await del('attendance', 'trip_id', tripIds, { optional: true });
   await del('trip_stop_triggers', 'trip_id', tripIds, { optional: true });
   await del('trip_stop_approaches', 'trip_id', tripIds, { optional: true });
+  await del('trip_stop_zones', 'trip_id', tripIds, { optional: true });
   await del('trip_locations', 'trip_id', tripIds, { optional: true });
   await del('trip_summaries', 'trip_id', tripIds, { optional: true });
   await del('trips', 'bus_id', busIds);

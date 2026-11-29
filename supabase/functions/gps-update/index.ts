@@ -10,9 +10,15 @@ const corsHeaders = {
     'authorization, content-type, x-client-info, apikey',
 };
 
-const GEOFENCE_RADIUS_M = 300;
-// Bus is "arriving" (loud alarm) once this close to a stop.
-const ARRIVAL_RADIUS_M = 150;
+// "In your zone — get ready": the bus is about a minute from the stop.
+const ZONE_RADIUS_M = 300;
+// "The bus is here": genuinely AT the stop. GPS pings are ~10s apart (80m+
+// at street speed), so either a ping lands this close, or the bus has
+// pulled up and stopped within ARRIVAL_SLOW_RADIUS_M (stop pins are often
+// placed on a house rather than the kerb).
+const ARRIVAL_RADIUS_M = 60;
+const ARRIVAL_SLOW_RADIUS_M = 120;
+const STOPPED_KMH = 5;
 // "~5 minutes away" heads-up: fire when the bus is within 5 min by current
 // speed, or — when speed is unknown/zero — within this fallback distance.
 const APPROACH_ETA_SECONDS = 5 * 60;
@@ -206,7 +212,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: trip, error: tripError } = await service
     .from('trips')
-    .select('id, bus_id, route_id, status')
+    .select('id, bus_id, route_id, status, direction, route:routes(type)')
     .eq('id', validated.tripId)
     .single();
   if (tripError || !trip) {
@@ -262,9 +268,10 @@ Deno.serve(async (req: Request) => {
   });
 
   // Geofence — folded in so this stays a single function invocation per ping.
-  // Each stop fires up to two notifications to that stop's parents:
-  //   1. APPROACH — bus ~5 min away → heads-up on 'trip-updates'
-  //   2. ARRIVE   — bus at the stop  → loud 'arrival-alarm'
+  // Each stop fires up to three notifications to that stop's parents:
+  //   1. APPROACH — bus ~5 min away       → heads-up on 'trip-updates'
+  //   2. ZONE     — bus within ~300m      → "in your zone, get ready"
+  //   3. ARRIVE   — bus actually at stop  → loud 'arrival-alarm'
   // When a stop's ARRIVE fires, the NEXT stop's parents get a "you're next" ping.
   const triggeredStopIds: string[] = [];
   try {
@@ -276,14 +283,23 @@ Deno.serve(async (req: Request) => {
     const stops = (stopsData ?? []) as Array<{
       id: string; name: string; latitude: number; longitude: number; sequence: number;
     }>;
+    // A BOTH route's afternoon run drives the stops in reverse (school first,
+    // drop-offs mirror the morning pickups) — "next stop" must follow that.
+    const routeRel = (trip as { route?: { type?: string } | Array<{ type?: string }> | null }).route;
+    const routeType = Array.isArray(routeRel) ? routeRel[0]?.type : routeRel?.type;
+    if (routeType === 'BOTH' && (trip as { direction?: string }).direction === 'AFTERNOON') {
+      stops.reverse();
+    }
 
     if (stops.length > 0) {
-      const [{ data: arriveRows }, { data: approachRows }] = await Promise.all([
+      const [{ data: arriveRows }, { data: approachRows }, { data: zoneRows }] = await Promise.all([
         service.from('trip_stop_triggers').select('stop_id').eq('trip_id', validated.tripId),
         service.from('trip_stop_approaches').select('stop_id').eq('trip_id', validated.tripId),
+        service.from('trip_stop_zones').select('stop_id').eq('trip_id', validated.tripId),
       ]);
       const arrived = new Set((arriveRows ?? []).map((r: { stop_id: string }) => r.stop_id));
       const approached = new Set((approachRows ?? []).map((r: { stop_id: string }) => r.stop_id));
+      const zoned = new Set((zoneRows ?? []).map((r: { stop_id: string }) => r.stop_id));
 
       for (let i = 0; i < stops.length; i++) {
         const stop = stops[i];
@@ -298,7 +314,7 @@ Deno.serve(async (req: Request) => {
 
         // ── Stage 1: approaching (~5 min away) ──
         const isApproaching =
-          dist <= GEOFENCE_RADIUS_M ? false // already handled by arrival, skip approach
+          dist <= ZONE_RADIUS_M ? false // already in the zone — that alert covers it
           : etaSeconds <= APPROACH_ETA_SECONDS || dist <= APPROACH_FALLBACK_M;
         if (!approached.has(stop.id) && !arrived.has(stop.id) && isApproaching) {
           const { error } = await service
@@ -316,8 +332,30 @@ Deno.serve(async (req: Request) => {
           }
         }
 
-        // ── Stage 2: arriving (at the stop) ──
-        if (!arrived.has(stop.id) && dist <= ARRIVAL_RADIUS_M) {
+        const isArriving =
+          dist <= ARRIVAL_RADIUS_M ||
+          (dist <= ARRIVAL_SLOW_RADIUS_M && validated.speed < STOPPED_KMH);
+
+        // ── Stage 2: in the zone (~1 min away) ──
+        // Skipped when this same ping already counts as arrived — one alert, not two.
+        if (!zoned.has(stop.id) && !arrived.has(stop.id) && !isArriving && dist <= ZONE_RADIUS_M) {
+          const { error } = await service
+            .from('trip_stop_zones')
+            .upsert({ trip_id: validated.tripId, stop_id: stop.id }, { onConflict: 'trip_id,stop_id' });
+          if (!error) {
+            zoned.add(stop.id);
+            const parents = await parentsAtStop(service, trip.route_id, stop.id);
+            await pushToParents(supabaseUrl, serviceRoleKey, parents, {
+              title: '🚌 The bus is in your zone — get ready',
+              body: `The bus is almost at ${stop.name}. Please get ready to meet it.`,
+              data: { type: 'zone', tripId: validated.tripId, stopId: stop.id, stopName: stop.name },
+              channelId: 'trip-updates',
+            });
+          }
+        }
+
+        // ── Stage 3: arrived (at the stop) ──
+        if (!arrived.has(stop.id) && isArriving) {
           const { error } = await service
             .from('trip_stop_triggers')
             .upsert(
@@ -330,8 +368,8 @@ Deno.serve(async (req: Request) => {
 
             const parents = await parentsAtStop(service, trip.route_id, stop.id);
             await pushToParents(supabaseUrl, serviceRoleKey, parents, {
-              title: '🚌 Your bus has arrived!',
-              body: `The bus is at ${stop.name} — head out to meet it now.`,
+              title: '🚌 The bus is here',
+              body: `The bus is at ${stop.name} now — please come out to meet it.`,
               data: { type: 'arrival', tripId: validated.tripId, stopId: stop.id, stopName: stop.name },
               // Loud alarm: long vibration, breaks through DND/Focus.
               channelId: 'arrival-alarm',
@@ -343,7 +381,7 @@ Deno.serve(async (req: Request) => {
               const nextParents = await parentsAtStop(service, trip.route_id, nextStop.id);
               await pushToParents(supabaseUrl, serviceRoleKey, nextParents, {
                 title: '📍 Your stop is next',
-                body: `The bus just left ${stop.name} — ${nextStop.name} is the next stop.`,
+                body: `The bus is at ${stop.name} — ${nextStop.name} is the next stop. Start getting ready.`,
                 data: { type: 'next-stop', tripId: validated.tripId, stopId: nextStop.id, stopName: nextStop.name },
                 channelId: 'trip-updates',
               });

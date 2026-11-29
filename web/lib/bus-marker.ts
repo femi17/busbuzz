@@ -1,4 +1,5 @@
 import type { Marker } from 'maplibre-gl';
+import { along, bearingDeg, metres, polyLength, type RoadPath } from './road-path';
 
 /**
  * Admin map bus marker — the same top-down school bus the parent app uses,
@@ -7,7 +8,9 @@ import type { Marker } from 'maplibre-gl';
  * The bus GLIDES between GPS fixes: each new fix animates from wherever the
  * bus is currently drawn to the new point over the time the previous gap
  * took (~10s for the driver app), so it moves continuously instead of
- * hopping every ping. It turns to face its direction of travel.
+ * hopping every ping. It turns to face its direction of travel. Given the
+ * route's road (setPath), it glides ALONG the road between fixes instead of
+ * cutting straight across buildings.
  *
  * Styles live in app/globals.css under `.bb-bus`.
  */
@@ -30,21 +33,6 @@ const BUS_SVG = `
   <rect x="8" y="44" width="14" height="3" rx="1.5" fill="#0C1E3D"/>
 </svg>`;
 
-function bearingDeg(a: LngLat, b: LngLat): number {
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const [lng1, lat1] = [toRad(a[0]), toRad(a[1])];
-  const [lng2, lat2] = [toRad(b[0]), toRad(b[1])];
-  const y = Math.sin(lng2 - lng1) * Math.cos(lat2);
-  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(lng2 - lng1);
-  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-}
-
-function metres(a: LngLat, b: LngLat): number {
-  const dx = (b[0] - a[0]) * 111_320 * Math.cos((a[1] * Math.PI) / 180);
-  const dy = (b[1] - a[1]) * 110_540;
-  return Math.hypot(dx, dy);
-}
-
 const reducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -58,6 +46,8 @@ export type BusMarker = {
   /** Where the bus is drawn right now (mid-glide included). */
   position(): LngLat | null;
   setStatus(s: { speedKmh?: number | null; signalLost?: boolean }): void;
+  /** The route's road, so glides follow the street. */
+  setPath(path: RoadPath | null): void;
   setLabel(text: string): void;
   destroy(): void;
 };
@@ -79,6 +69,17 @@ export function createBusMarker(label: string): BusMarker {
   let lastFixAt = 0;
   let raf: number | null = null;
   let heading = 0;
+  let path: RoadPath | null = null;
+  let lastTarget: LngLat | null = null;
+
+  const face = (a: LngLat, b: LngLat) => {
+    if (metres(a, b) <= 2) return;
+    let delta = bearingDeg(a, b) - (heading % 360);
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+    heading += delta;
+    body.style.transform = `rotate(${heading}deg)`;
+  };
 
   return {
     element,
@@ -90,32 +91,44 @@ export function createBusMarker(label: string): BusMarker {
     },
     glideTo(to, onFrame) {
       if (!marker) return;
+      // Same fix again (a re-poll) — keep gliding, don't restart.
+      if (lastTarget && lastTarget[0] === to[0] && lastTarget[1] === to[1]) return;
+      lastTarget = to;
       const now = performance.now();
       const from = shown ?? to;
       const gap = now - lastFixAt;
       lastFixAt = now;
 
-      // Face the road — ignore GPS jitter at a standstill; turn the short way.
-      if (metres(from, to) > 4) {
-        let delta = bearingDeg(from, to) - (heading % 360);
-        if (delta > 180) delta -= 360;
-        if (delta < -180) delta += 360;
-        heading += delta;
-        body.style.transform = `rotate(${heading}deg)`;
+      // Along the road when both points sit on it; a straight line otherwise.
+      const line = path?.between(from, to) ?? [from, to];
+      const total = polyLength(line);
+      // Ignore GPS jitter at a standstill.
+      if (total < 4) {
+        return;
       }
 
       if (raf != null) cancelAnimationFrame(raf);
       const duration = reducedMotion() ? 0 : Math.min(MAX_GLIDE_MS, Math.max(MIN_GLIDE_MS, gap));
       const start = now;
+      let seg = -1;
       const step = (t: number) => {
-        const k = duration === 0 ? 1 : Math.min(1, (t - start) / duration);
-        const pos: LngLat = [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k];
-        shown = pos;
-        marker?.setLngLat(pos);
-        onFrame?.(pos);
+        const k = duration === 0 ? 1 : Math.min(1, Math.max(0, (t - start) / duration));
+        const at = along(line, total * k);
+        if (at.seg !== seg) {
+          seg = at.seg;
+          const a = line[seg - 1];
+          const b = line[seg];
+          if (a && b) face(a, b);
+        }
+        shown = at.pos;
+        marker?.setLngLat(at.pos);
+        onFrame?.(at.pos);
         raf = k < 1 ? requestAnimationFrame(step) : null;
       };
       raf = requestAnimationFrame(step);
+    },
+    setPath(p) {
+      path = p;
     },
     position() {
       return shown;

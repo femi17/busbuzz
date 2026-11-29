@@ -6,6 +6,9 @@ export type TripRow = {
   id: string;
   started_at: string;
   status: 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+  bus_id?: string;
+  ended_at?: string | null;
+  direction?: 'MORNING' | 'AFTERNOON' | null;
   bus: { plate_number: string } | null;
   route: { name: string } | null;
 };

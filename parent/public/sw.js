@@ -42,6 +42,8 @@ self.addEventListener("push", function (event) {
   }
   const type = (data.data && data.data.type) || data.tag;
   const urgent = type === "arrival" || type === "sos";
+  // "In your zone — get ready": firmer than a routine update, short of the alarm.
+  const getReady = type === "zone";
   const options = {
     body: data.body,
     icon: data.icon || "/icon-192.png",
@@ -53,7 +55,11 @@ self.addEventListener("push", function (event) {
     renotify: Boolean(data.tag),
     silent: false,
     // Long enough to feel in a pocket; the arrival/SOS buzz is unmistakable.
-    vibrate: urgent ? [400, 150, 400, 150, 600] : [250, 120, 250],
+    vibrate: urgent
+      ? [500, 150, 500, 150, 800]
+      : getReady
+        ? [300, 120, 300, 120, 300]
+        : [250, 120, 250],
     // "Your bus is here" stays on screen until the parent dismisses it.
     requireInteraction: urgent,
     data: { url: data.url || "/", ...data.data },

@@ -11,6 +11,7 @@ import AbsenceToggle from "./AbsenceToggle";
 import PickupEditor from "./PickupEditor";
 import { createClient } from "@/lib/supabase/client";
 import { estimateETA, haversineDistance } from "@/lib/geo";
+import { playAlertCue, primeAlertCue } from "@/lib/alert-cue";
 import {
   getFirstName,
   getInitials,
@@ -18,7 +19,38 @@ import {
   type TrackBundle,
 } from "@/lib/data";
 
-const APPROACH_RADIUS_M = 300;
+// The same stages as gps-update's push alerts, so the screen and the
+// notifications always agree:
+//   ZONE    — within ~300m: "the bus is in your zone, get ready"
+//   ARRIVED — actually at the stop: a ping this close, or pulled up and
+//             stopped a little further off (stop pins sit on a house, not the kerb)
+const ZONE_RADIUS_M = 300;
+const ARRIVAL_RADIUS_M = 60;
+const ARRIVAL_SLOW_RADIUS_M = 120;
+const ARRIVAL_STOPPED_KMH = 5;
+
+function isAtStop(distM: number, speedKmh: number | null | undefined): boolean {
+  return (
+    distM <= ARRIVAL_RADIUS_M ||
+    (distM <= ARRIVAL_SLOW_RADIUS_M && speedKmh != null && speedKmh < ARRIVAL_STOPPED_KMH)
+  );
+}
+
+/** Once the bus reaches a stop, every stop before it on the run is passed too. */
+function fillPassed(
+  reached: Record<string, string>,
+  stops: Array<{ id: string }>,
+): Record<string, string> {
+  let lastIdx = -1;
+  stops.forEach((s, i) => {
+    if (reached[s.id]) lastIdx = i;
+  });
+  if (lastIdx <= 0) return reached;
+  const out = { ...reached };
+  const at = reached[stops[lastIdx].id];
+  for (let i = 0; i < lastIdx; i++) if (!out[stops[i].id]) out[stops[i].id] = at;
+  return out;
+}
 const POLL_INTERVAL_MS = 30000;
 const MAX_BREADCRUMB_POINTS = 500;
 // ETA fallback while the bus reports ~zero speed (red light, pause at a
@@ -93,6 +125,12 @@ function describeNow(args: {
   if (mine && reachedStops[mine.id]) {
     return `The bus is at ${mine.name}, your stop. Please bring ${firstName} out.`;
   }
+  if (
+    mine &&
+    haversineDistance(busPos.lat, busPos.lng, mine.latitude, mine.longitude) <= ZONE_RADIUS_M
+  ) {
+    return `The bus is in your zone, almost at ${mine.name}. Get ${firstName} ready now.`;
+  }
   if (atStop) {
     return `The bus is stopped at ${atStop.name}, picking up other children.`;
   }
@@ -144,6 +182,12 @@ export default function TrackLive({
   // (never from the history resync, so reopening mid-trip doesn't re-pop it).
   const [showArrival, setShowArrival] = useState(false);
   const arrivalTripRef = useRef<string | null>(null);
+  // "In your zone — get ready": once per trip, before the arrival card.
+  const [showZone, setShowZone] = useState(false);
+  const zoneTripRef = useRef<string | null>(null);
+
+  // Sound needs one tap on the page first (browser rule) — unlock it early.
+  useEffect(() => primeAlertCue(), []);
 
   const currentTripIdRef = useRef<string | null>(bundle?.activeTrip?.id ?? null);
   const channelRef = useRef<RealtimeChannel | null>(null);
@@ -231,6 +275,7 @@ export default function TrackLive({
       setBreadcrumb([]);
       setReachedStops({});
       setShowArrival(false);
+      setShowZone(false);
     }
 
     // Rebuild the trail + reached-stop log from trip_locations. Seeds a
@@ -239,7 +284,7 @@ export default function TrackLive({
     async function resyncTripHistory(tripId: string) {
       const { data: rows } = await supabase
         .from("trip_locations")
-        .select("latitude, longitude, recorded_at")
+        .select("latitude, longitude, speed, recorded_at")
         .eq("trip_id", tripId)
         .order("recorded_at");
       if (!mounted || !rows) return;
@@ -257,8 +302,10 @@ export default function TrackLive({
       for (const stop of stopsRef.current) {
         for (const p of rows) {
           if (
-            haversineDistance(p.latitude, p.longitude, stop.latitude, stop.longitude) <
-            APPROACH_RADIUS_M
+            isAtStop(
+              haversineDistance(p.latitude, p.longitude, stop.latitude, stop.longitude),
+              p.speed,
+            )
           ) {
             reached[stop.id] = p.recorded_at;
             break;
@@ -266,7 +313,7 @@ export default function TrackLive({
         }
       }
       // Live broadcasts win — their timestamps are more precise.
-      setReachedStops((prev) => ({ ...reached, ...prev }));
+      setReachedStops((prev) => fillPassed({ ...reached, ...prev }, stopsRef.current));
     }
 
     async function subscribeToTrip(loadedTrip: TripInfo) {
@@ -298,20 +345,30 @@ export default function TrackLive({
           });
 
           for (const stop of stopsRef.current) {
-            if (
-              haversineDistance(p.lat, p.lng, stop.latitude, stop.longitude) <
-              APPROACH_RADIUS_M
-            ) {
+            const dist = haversineDistance(p.lat, p.lng, stop.latitude, stop.longitude);
+            const isMine = stop.id === student.stopId;
+            if (isAtStop(dist, p.speed)) {
               setReachedStops((prev) =>
-                prev[stop.id] ? prev : { ...prev, [stop.id]: new Date().toISOString() },
+                prev[stop.id]
+                  ? prev
+                  : fillPassed({ ...prev, [stop.id]: new Date().toISOString() }, stopsRef.current),
               );
-              if (
-                stop.id === student.stopId &&
-                arrivalTripRef.current !== currentTripIdRef.current
-              ) {
+              if (isMine && arrivalTripRef.current !== currentTripIdRef.current) {
                 arrivalTripRef.current = currentTripIdRef.current;
+                zoneTripRef.current = currentTripIdRef.current;
+                setShowZone(false);
                 setShowArrival(true);
+                playAlertCue("arrival");
               }
+            } else if (
+              isMine &&
+              dist <= ZONE_RADIUS_M &&
+              zoneTripRef.current !== currentTripIdRef.current &&
+              arrivalTripRef.current !== currentTripIdRef.current
+            ) {
+              zoneTripRef.current = currentTripIdRef.current;
+              setShowZone(true);
+              playAlertCue("zone");
             }
           }
         })
@@ -498,7 +555,7 @@ export default function TrackLive({
                 <circle cx="16" cy="18" r="2" fill="#1A1712" />
               </svg>
             </div>
-            <div className={styles.arrivalTitle}>Your bus has arrived</div>
+            <div className={styles.arrivalTitle}>The bus is here</div>
             <div className={styles.arrivalText}>
               {bundle?.driver?.name ?? "The driver"} is at{" "}
               <b>{bundle?.assignedStop?.name ?? "your stop"}</b>
@@ -513,6 +570,26 @@ export default function TrackLive({
               Got it
             </button>
           </div>
+        </div>
+      )}
+
+      {showZone && !showArrival && trip && (
+        <div className={styles.zoneBanner} role="status" aria-live="assertive">
+          <div className={styles.zoneText}>
+            <b>The bus is in your zone — get ready</b>
+            <span>
+              It&apos;s almost at {bundle?.assignedStop?.name ?? "your stop"}. Get {firstName} ready to
+              meet it.
+            </span>
+          </div>
+          <button
+            type="button"
+            className={styles.zoneClose}
+            onClick={() => setShowZone(false)}
+            aria-label="Dismiss"
+          >
+            ×
+          </button>
         </div>
       )}
 
@@ -973,7 +1050,7 @@ function RouteStop({
         <span className={styles.meta}>{meta}</span>
       </div>
       {state === "done" && <span className={`${styles.tag} ${styles.tagDone}`}>done</span>}
-      {state === "bus" && <span className={`${styles.tag} ${styles.tagNow}`}>bus here</span>}
+      {state === "bus" && <span className={`${styles.tag} ${styles.tagNow}`}>next</span>}
       {state === "mine" && <span className={`${styles.tag} ${styles.tagMine}`}>your stop</span>}
     </div>
   );

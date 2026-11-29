@@ -9,12 +9,14 @@ import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { LocationBroadcast } from '../../../../shared/types';
 import { createBusMarker, type BusMarker } from '@/lib/bus-marker';
+import { loadRoutePath } from '@/lib/road-path';
 
 type ActiveTripMarker = {
   tripId: string;
   busId: string;
   plateNumber: string;
   routeName: string;
+  routeId: string;
   routeType: 'MORNING' | 'AFTERNOON';
   studentCount: number;
   startedAt: string;
@@ -166,6 +168,8 @@ export default function LiveMapPage() {
       .setPopup(popup)
       .addTo(map) as Marker;
     bus.attach(marker);
+    // Glide along the route's roads rather than straight across buildings.
+    loadRoutePath(createClient(), trip.routeId).then((path) => bus.setPath(path));
     markersRef.current.set(trip.busId, marker);
     busMarkersRef.current.set(trip.busId, bus);
     infoWindowsRef.current.set(trip.busId, popup);
@@ -368,6 +372,7 @@ export default function LiveMapPage() {
             busId: row.bus_id,
             plateNumber: bus?.plate_number ?? '—',
             routeName: route?.name ?? '—',
+            routeId: row.route_id,
             routeType: route?.type ?? 'MORNING',
             studentCount,
             startedAt: row.started_at,

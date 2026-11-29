@@ -38,9 +38,35 @@ function StatusBadge({ status }: { status: TripRow['status'] }) {
   );
 }
 
-export function TodaysTripsCard({ trips }: { trips: TripRow[] }) {
+const time = (iso: string) =>
+  new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+function runLabel(trip: TripRow): string {
+  const run =
+    trip.direction === 'AFTERNOON' ? 'Afternoon run' : trip.direction === 'MORNING' ? 'Morning run' : 'Run';
+  if (trip.status === 'ACTIVE') return `${run} · started ${time(trip.started_at)}`;
+  return trip.ended_at
+    ? `${run} · ${time(trip.started_at)}–${time(trip.ended_at)}`
+    : `${run} · ${time(trip.started_at)}`;
+}
+
+export function TodaysTripsCard({
+  trips,
+  onFocusBus,
+}: {
+  trips: TripRow[];
+  /** Clicking a live trip centres the map on its bus. */
+  onFocusBus?: (busId: string) => void;
+}) {
   const [filter, setFilter] = useState<StatusFilter>('ALL');
-  const filteredTrips = filter === 'ALL' ? trips : trips.filter((trip) => trip.status === filter);
+  // Live runs first (newest first), then finished ones — so a bus that's
+  // driving again never hides behind its earlier "Done" run.
+  const filteredTrips = (filter === 'ALL' ? trips : trips.filter((trip) => trip.status === filter))
+    .slice()
+    .sort((a, b) => {
+      const live = Number(b.status === 'ACTIVE') - Number(a.status === 'ACTIVE');
+      return live || b.started_at.localeCompare(a.started_at);
+    });
 
   return (
     <div className="bg-surface shadow-[var(--shadow-card)] rounded-[var(--radius-card)] p-5 flex flex-col h-[400px] hover:shadow-[var(--shadow-float)] hover:-translate-y-0.5 transition-all duration-200">
@@ -87,30 +113,38 @@ export function TodaysTripsCard({ trips }: { trips: TripRow[] }) {
         </div>
       ) : (
         <div className="flex-1 overflow-y-auto">
-          {filteredTrips.map((trip) => (
-            <div
-              key={trip.id}
-              className="py-3 border-b border-rule last:border-0 flex items-center gap-3"
-            >
-              <div className="flex-1 min-w-0">
-                <p className="board-figure text-[13px] text-ink truncate">
-                  {trip.bus?.plate_number ?? '—'}
-                </p>
-                <p className="text-[12px] text-sub truncate mt-0.5">
-                  {trip.route?.name ?? '—'}
-                </p>
+          {filteredTrips.map((trip) => {
+            const canFocus = trip.status === 'ACTIVE' && !!trip.bus_id && !!onFocusBus;
+            const content = (
+              <>
+                <div className="flex-1 min-w-0">
+                  <p className="board-figure text-[13px] text-ink truncate">
+                    {trip.bus?.plate_number ?? '—'}
+                    <span className="font-sans text-sub"> · {trip.route?.name ?? '—'}</span>
+                  </p>
+                  <p className="text-[12px] text-sub truncate mt-0.5">{runLabel(trip)}</p>
+                </div>
+                <div className="shrink-0">
+                  <StatusBadge status={trip.status} />
+                </div>
+              </>
+            );
+            return canFocus ? (
+              <button
+                key={trip.id}
+                type="button"
+                onClick={() => onFocusBus?.(trip.bus_id as string)}
+                title="Show this bus on the map"
+                className="w-full text-left py-3 border-b border-rule last:border-0 flex items-center gap-3 hover:bg-canvas rounded-sm px-1 -mx-1 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ink"
+              >
+                {content}
+              </button>
+            ) : (
+              <div key={trip.id} className="py-3 border-b border-rule last:border-0 flex items-center gap-3">
+                {content}
               </div>
-              <span className="board-figure text-[12px] text-sub shrink-0">
-                {new Date(trip.started_at).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </span>
-              <div className="shrink-0">
-                <StatusBadge status={trip.status} />
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
