@@ -317,7 +317,31 @@ async function cleanup() {
 process.on('SIGINT', cleanup);
 process.on('SIGTERM', cleanup);
 
+// --stop: end every demo trip still marked ACTIVE (e.g. the terminal was
+// closed instead of Ctrl+C — on Windows that skips the cleanup handler, and
+// parents would keep seeing a bus "on the way").
+async function stopAll() {
+  let ended = 0;
+  for (const route of ROUTES) {
+    const { data } = await admin
+      .from('trips')
+      .select('id')
+      .eq('bus_id', busId(route.index))
+      .eq('status', 'ACTIVE');
+    if (!data?.length) continue;
+    const token = await mintDriverToken(route.driver.email);
+    for (const t of data) {
+      const res = await callFn('end-trip', token, { tripId: t.id });
+      console.log(`${res.status < 300 ? '■' : '✗'} [${route.name}] ended trip ${t.id.slice(0, 8)}`);
+      ended += 1;
+    }
+  }
+  console.log(ended ? `\nEnded ${ended} demo trip(s).` : 'No demo trips were running.');
+  process.exit(0);
+}
+
 async function main() {
+  if (args.includes('--stop')) return stopAll();
   const routes = ONLY_BUS ? ROUTES.filter((r) => r.index === ONLY_BUS) : ROUTES;
   if (routes.length === 0) {
     console.error(`No route with index ${ONLY_BUS} (valid: 1–${ROUTES.length}).`);

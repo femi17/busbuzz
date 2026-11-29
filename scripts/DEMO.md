@@ -22,7 +22,8 @@ node scripts/demo-seed.mjs
 node scripts/demo-simulate.mjs            # one full run of all 5 buses
 node scripts/demo-simulate.mjs --loop     # keep looping (always-moving demo)
 node scripts/demo-simulate.mjs --bus=1    # a single bus
-node scripts/demo-simulate.mjs --speed=3  # faster (bigger steps) — good for rehearsals
+node scripts/demo-simulate.mjs --speed=2  # 2x faster — good for rehearsals
+node scripts/demo-simulate.mjs --stop     # end any demo trips left running (closed terminal)
 
 # 3. Register a visitor's email as a parent of a demo child (repeat per visitor)
 node scripts/demo-add-parent.mjs head@school.com --name="Mrs Ade"   # → Tomiwa, bus 1
