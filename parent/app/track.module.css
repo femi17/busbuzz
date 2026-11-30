@@ -729,12 +729,27 @@ a.avatar { text-decoration: none; }
    card above the tab bar. LiveMap sets --inset-bottom to the card's top. ── */
 .liveScreen {
   position: fixed;
+  z-index: 51; /* above the status-bar strip in globals.css */
   inset: 0;
   overflow: hidden;
   background: #ede7d7;
 }
+/* The map runs up under the phone's status bar (Uber-style); a soft dark
+   fade keeps the clock and battery icons readable over light streets. */
+.liveScreen::before {
+  content: "";
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(env(safe-area-inset-top, 0px) * 1.8);
+  background: linear-gradient(rgba(26, 23, 18, 0.55), rgba(26, 23, 18, 0));
+  pointer-events: none;
+}
 .mapFull {
   position: absolute;
+  z-index: 0;
   inset: 0;
   margin: 0;
   height: auto;
@@ -788,6 +803,13 @@ a.avatar { text-decoration: none; }
   box-shadow: 0 6px 18px -6px rgba(26, 23, 18, 0.55);
 }
 .hudStatus .livedot { flex-shrink: 0; }
+.hudDotIdle {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid #8a8173;
+}
 .hudStatusText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hudSpeed {
   flex-shrink: 0;
@@ -862,6 +884,16 @@ a.avatar { text-decoration: none; }
   padding: 4px 14px 12px;
   border-top: 1px solid var(--line);
 }
+.lineToggleSplit { border-top: 1px solid var(--line); }
+/* Between runs: the next-run card sits in the sheet over the map. */
+.idleSheet {
+  padding: 16px 18px;
+  border-radius: 20px;
+  box-shadow: 0 12px 28px -12px rgba(26, 23, 18, 0.45);
+}
+.idleSheet .idleTime { font-size: 34px; margin: 8px 0 2px; }
+.idleSheet .idleNote { margin-top: 10px; }
+.sheet .recap { background: #eef8f2; margin-top: 12px; }
 .allStops {
   display: inline-block;
   margin-top: 8px;

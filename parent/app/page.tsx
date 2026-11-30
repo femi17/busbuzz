@@ -155,64 +155,72 @@ function DemoActiveTrack() {
 }
 
 function DemoIdleTrack() {
+  // Mirrors the Track screen between runs: full-screen map, HUD on top,
+  // the next-run card above the tab bar.
   return (
-    <main className="app">
-      <header className={styles.greet}>
-        <div>
-          <h1>{idle.greeting}, {trip.parentName}</h1>
-          <div className={styles.sub}>No bus running right now</div>
+    <main className={styles.liveScreen}>
+      <LiveMap
+        full
+        idle
+        insetTop={68}
+        insetBottom={330}
+        bus={null}
+        destination={trip.destination}
+        speedKmh={null}
+      />
+      <div className={styles.hud}>
+        <div className={styles.hudBar}>
+          <div className={styles.hudKid}>
+            <div className={styles.avatar}>{trip.studentInitial}</div>
+          </div>
+          <div className={styles.hudStatus}>
+            <span className={styles.hudDotIdle} />
+            <span className={styles.hudStatusText}>
+              {idle.greeting}, {trip.parentName}
+            </span>
+            <span className={styles.hudSpeed}>no bus running</span>
+          </div>
         </div>
-        <div className={styles.avatar}>{trip.studentInitial}</div>
-      </header>
-
-      <section className={styles.idle}>
-        <div className={styles.idleEye}>
-          <span className={styles.idleDot} />
-          Next run
-        </div>
-        <div className={styles.idleTime}>{idle.nextRunTime}</div>
-        <div className={styles.idleWhere}>
-          {idle.nextRunLabel} · from <b>{idle.nextRunStop}</b>
-        </div>
-        <div className={styles.idleNote}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-            <path d="M13.7 21a2 2 0 01-3.4 0" />
-          </svg>
-          We&apos;ll ping you the moment the bus starts moving.
-        </div>
-
-        <div className={styles.recap}>
-          <div className={styles.recapIcon}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M20 6L9 17l-5-5" />
+      </div>
+      <div className={styles.sheet}>
+        <section className={`${styles.idle} ${styles.idleSheet}`}>
+          <div className={styles.idleEye}>
+            <span className={styles.idleDot} />
+            Next run
+          </div>
+          <div className={styles.idleTime}>{idle.nextRunTime}</div>
+          <div className={styles.idleWhere}>
+            {idle.nextRunLabel} · from <b>{idle.nextRunStop}</b>
+          </div>
+          <div className={styles.idleNote}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.7 21a2 2 0 01-3.4 0" />
             </svg>
+            We&apos;ll ping you the moment the bus starts moving.
           </div>
-          <div className={styles.recapText}>
-            <b>This morning:</b> {idle.lastTrip}
+          <div className={styles.recap}>
+            <div className={styles.recapIcon}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20 6L9 17l-5-5" />
+              </svg>
+            </div>
+            <div className={styles.recapText}>
+              <b>This morning:</b> {idle.lastTrip}
+            </div>
+          </div>
+        </section>
+        <div className={styles.sheetPanel}>
+          <div className={styles.lineToggle}>
+            <span>TODAY&apos;S SCHEDULE</span>
+            <span className={styles.lineCount}>▾</span>
+          </div>
+          <div className={`${styles.lineToggle} ${styles.lineToggleSplit}`}>
+            <span>PICKUP SPOT</span>
+            <span className={styles.lineCount}>set ▾</span>
           </div>
         </div>
-      </section>
-
-      <div className={styles.linehead}>
-        <h2>TODAY&apos;S SCHEDULE</h2>
-        <a href="/history">History</a>
       </div>
-
-      <div className={styles.sched}>
-        {idle.schedule.map((r, i) => (
-          <div key={i} className={`${styles.schedRow} ${r.state === "done" ? styles.past : ""}`}>
-            <span className={styles.schedTime}>{r.time}</span>
-            <span className={styles.schedName}>{r.name}</span>
-            {r.state === "done" ? (
-              <span className={`${styles.schedTag} ${styles.schedDone}`}>done</span>
-            ) : (
-              <span className={`${styles.schedTag} ${styles.schedNext}`}>up next</span>
-            )}
-          </div>
-        ))}
-      </div>
-
       <BottomNav active="track" childName={trip.studentName} />
     </main>
   );

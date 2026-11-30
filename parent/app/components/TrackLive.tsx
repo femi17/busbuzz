@@ -599,70 +599,76 @@ export default function TrackLive({
     </div>
   );
 
-  // Live trip: the whole screen is the map (like Loota's play page) — a HUD
-  // on top, the countdown + driver + the line in a card above the tab bar.
-  if (trip) {
-    return (
-      <main className={styles.liveScreen}>
-        {arrivalOverlay}
-        <ActiveView
-          etaSeconds={etaSeconds}
-          target={target}
+  // The Track screen is always a full-screen map (like Uber): a HUD of dark
+  // pills on top, a card above the tab bar. Mid-trip the card is the
+  // countdown; between runs it's the next run, schedule and pickup spot.
+  const hudBar = (
+    <div className={styles.hudBar}>
+      <div className={styles.hudKid}>
+        <ChildSwitcher student={student} students={students} />
+      </div>
+      <div className={styles.hudStatus} aria-live="polite">
+        <span className={trip ? styles.livedot : styles.hudDotIdle} />
+        <span className={styles.hudStatusText}>
+          {trip ? subLine : `${greeting()}, ${getFirstName(parentName)}`}
+        </span>
+        {trip ? (
+          busSpeedKmh != null && (
+            <span className={styles.hudSpeed}>
+              {busSpeedKmh < 3 ? "stopped" : `${Math.round(busSpeedKmh)} km/h`}
+            </span>
+          )
+        ) : (
+          <span className={styles.hudSpeed}>no bus running</span>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <main className={styles.liveScreen}>
+      {trip ? (
+        <>
+          {arrivalOverlay}
+          <ActiveView
+            etaSeconds={etaSeconds}
+            target={target}
+            firstName={firstName}
+            student={student}
+            bundle={bundle}
+            busPos={busPos}
+            busSpeedKmh={busSpeedKmh}
+            busUpdatedAt={busUpdatedAt}
+            busFixAt={busFixAt}
+            attendance={attendance}
+            breadcrumb={breadcrumb}
+            reachedStops={reachedStops}
+            reachedCount={reachedCount}
+            nextStopId={nextStopId}
+            hud={
+              <>
+                {hudBar}
+                <PushToggle />
+                {zoneBanner}
+                {sosCard}
+              </>
+            }
+          />
+        </>
+      ) : (
+        <IdleView
           firstName={firstName}
           student={student}
           bundle={bundle}
-          busPos={busPos}
-          busSpeedKmh={busSpeedKmh}
-          busUpdatedAt={busUpdatedAt}
-          busFixAt={busFixAt}
-          attendance={attendance}
-          breadcrumb={breadcrumb}
-          reachedStops={reachedStops}
-          reachedCount={reachedCount}
-          nextStopId={nextStopId}
+          idle={idleInfo}
           hud={
             <>
-              <div className={styles.hudBar}>
-                <div className={styles.hudKid}>
-                  <ChildSwitcher student={student} students={students} />
-                </div>
-                <div className={styles.hudStatus} aria-live="polite">
-                  <span className={styles.livedot} />
-                  <span className={styles.hudStatusText}>{subLine}</span>
-                  {busSpeedKmh != null && (
-                    <span className={styles.hudSpeed}>
-                      {busSpeedKmh < 3 ? "stopped" : `${Math.round(busSpeedKmh)} km/h`}
-                    </span>
-                  )}
-                </div>
-              </div>
+              {hudBar}
               <PushToggle />
-              {zoneBanner}
-              {sosCard}
             </>
           }
         />
-        <BottomNav active="track" childName={firstName} childId={student.id} />
-      </main>
-    );
-  }
-
-  return (
-    <main className="app">
-      <header className={styles.greet}>
-        <div>
-          <h1>
-            {greeting()}, {getFirstName(parentName)}
-          </h1>
-          <div className={styles.sub}>{subLine}</div>
-        </div>
-        <ChildSwitcher student={student} students={students} />
-      </header>
-
-      <PushToggle />
-
-      <IdleView firstName={firstName} student={student} bundle={bundle} idle={idleInfo} />
-
+      )}
       <BottomNav active="track" childName={firstName} childId={student.id} />
     </main>
   );
@@ -717,6 +723,34 @@ function ChildSwitcher({
   );
 }
 
+/**
+ * Measures the HUD (top) and the card (bottom) floated over the full-screen
+ * map, so the map keeps what matters in the visible gap between them.
+ */
+function useOverlayInsets() {
+  const hudRef = useRef<HTMLDivElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const [insets, setInsets] = useState({ top: 72, bottom: 260 });
+  useEffect(() => {
+    const measure = () => {
+      const top = hudRef.current?.getBoundingClientRect().bottom ?? 72;
+      const sheetTop = sheetRef.current?.getBoundingClientRect().top ?? window.innerHeight - 260;
+      const next = { top: Math.round(top + 8), bottom: Math.round(window.innerHeight - sheetTop + 8) };
+      setInsets((p) => (p.top === next.top && p.bottom === next.bottom ? p : next));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (hudRef.current) ro.observe(hudRef.current);
+    if (sheetRef.current) ro.observe(sheetRef.current);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+  return { hudRef, sheetRef, insets };
+}
+
 function ActiveView({
   etaSeconds,
   target,
@@ -752,27 +786,8 @@ function ActiveView({
   nextStopId: string | null;
 }) {
   const stops = bundle?.stops ?? [];
-  const hudRef = useRef<HTMLDivElement | null>(null);
-  const sheetRef = useRef<HTMLDivElement | null>(null);
-  const [insets, setInsets] = useState({ top: 72, bottom: 260 });
+  const { hudRef, sheetRef, insets } = useOverlayInsets();
   const [lineOpen, setLineOpen] = useState(false);
-  useEffect(() => {
-    const measure = () => {
-      const top = hudRef.current?.getBoundingClientRect().bottom ?? 72;
-      const sheetTop = sheetRef.current?.getBoundingClientRect().top ?? window.innerHeight - 260;
-      const next = { top: Math.round(top + 8), bottom: Math.round(window.innerHeight - sheetTop + 8) };
-      setInsets((p) => (p.top === next.top && p.bottom === next.bottom ? p : next));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    if (hudRef.current) ro.observe(hudRef.current);
-    if (sheetRef.current) ro.observe(sheetRef.current);
-    window.addEventListener("resize", measure);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, []);
   const routeLabel = [bundle?.routeName, bundle?.routeType]
     .filter(Boolean)
     .join(" ")
@@ -933,11 +948,14 @@ function IdleView({
   student,
   bundle,
   idle,
+  hud,
 }: {
   firstName: string;
   student: LinkedStudent;
   bundle: TrackBundle | null;
   idle: IdleInfo | null;
+  /** Top-of-screen overlay floated over the map. */
+  hud: React.ReactNode;
 }) {
   const hasBus = !!bundle?.plateNumber || !!student.routeId;
 
@@ -977,100 +995,161 @@ function IdleView({
           : "Run completed"
     : null;
 
+  const { hudRef, sheetRef, insets } = useOverlayInsets();
+  const [open, setOpen] = useState<"schedule" | "pickup" | null>(null);
+  const toggle = (k: "schedule" | "pickup") => setOpen((o) => (o === k ? null : k));
+
+  // The route the bus will run, with this child's stop marked.
+  const mapStops: MapStop[] = (bundle?.stops ?? []).map((st) => ({
+    id: st.id,
+    name: st.name,
+    lngLat: [st.longitude, st.latitude],
+    state: st.id === student.stopId ? "mine" : "upcoming",
+  }));
+  const home: [number, number] | null = bundle?.assignedStop
+    ? [bundle.assignedStop.longitude, bundle.assignedStop.latitude]
+    : pickupInitial;
+
   return (
     <>
-      <section className={styles.idle}>
-        {hasBus ? (
-          <>
-            <div className={styles.idleEye}>
-              <span className={styles.idleDot} />
-              Next run
-            </div>
-            <div className={styles.idleTime}>{nextRunTime}</div>
-            <div className={styles.idleWhere}>
-              {nextRun ? nextRun.label : "Loading…"}
-              {nextRun?.tomorrow ? " · tomorrow" : ""}
-              {bundle?.assignedStop ? (
-                <>
-                  {" "}
-                  · from <b>{bundle.assignedStop.name}</b>
-                </>
-              ) : null}
-            </div>
-            <div className={styles.idleNote}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-                <path d="M13.7 21a2 2 0 01-3.4 0" />
-              </svg>
-              We&apos;ll ping you the moment the bus starts moving.
-            </div>
-          </>
-        ) : (
-          <>
-            <div className={styles.idleEye}>
-              <span className={styles.idleDot} />
-              Not set up yet
-            </div>
-            <div className={styles.idleWhere}>
-              {firstName} doesn&apos;t have a bus route assigned yet. Ask the school to
-              assign one — tracking starts automatically after that.
-            </div>
-          </>
-        )}
+      <LiveMap
+        full
+        idle
+        insetTop={insets.top}
+        insetBottom={insets.bottom}
+        bus={null}
+        destination={home}
+        speedKmh={null}
+        stops={mapStops}
+      />
 
-        {recapText && (
-          <div className={styles.recap}>
-            <div className={styles.recapIcon}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20 6L9 17l-5-5" />
-              </svg>
+      <div className={styles.hud} ref={hudRef}>
+        {hud}
+      </div>
+
+      <div className={styles.sheet} ref={sheetRef}>
+        <section className={`${styles.idle} ${styles.idleSheet}`}>
+          {hasBus ? (
+            <>
+              <div className={styles.idleEye}>
+                <span className={styles.idleDot} />
+                Next run
+              </div>
+              <div className={styles.idleTime}>{nextRunTime}</div>
+              <div className={styles.idleWhere}>
+                {nextRun ? nextRun.label : "Loading…"}
+                {nextRun?.tomorrow ? " · tomorrow" : ""}
+                {bundle?.assignedStop ? (
+                  <>
+                    {" "}
+                    · from <b>{bundle.assignedStop.name}</b>
+                  </>
+                ) : null}
+              </div>
+              <div className={styles.idleNote}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+                  <path d="M13.7 21a2 2 0 01-3.4 0" />
+                </svg>
+                We&apos;ll ping you the moment the bus starts moving.
+              </div>
+            </>
+          ) : (
+            <>
+              <div className={styles.idleEye}>
+                <span className={styles.idleDot} />
+                Not set up yet
+              </div>
+              <div className={styles.idleWhere}>
+                {firstName} doesn&apos;t have a bus route assigned yet. Ask the school to
+                assign one — tracking starts automatically after that.
+              </div>
+            </>
+          )}
+
+          {recapText && (
+            <div className={styles.recap}>
+              <div className={styles.recapIcon}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M20 6L9 17l-5-5" />
+                </svg>
+              </div>
+              <div className={styles.recapText}>
+                <b>{idle!.lastRun!.direction === "MORNING" ? "This morning:" : "This afternoon:"}</b>{" "}
+                {recapText}
+              </div>
             </div>
-            <div className={styles.recapText}>
-              <b>{idle!.lastRun!.direction === "MORNING" ? "This morning:" : "This afternoon:"}</b>{" "}
-              {recapText}
-            </div>
+          )}
+
+          {hasBus && <AbsenceToggle studentId={student.id} firstName={firstName} />}
+        </section>
+
+        {hasBus && (idle || pickupInitial) && (
+          <div className={styles.sheetPanel}>
+            {idle && (
+              <>
+                <button
+                  type="button"
+                  className={styles.lineToggle}
+                  aria-expanded={open === "schedule"}
+                  aria-controls="idle-schedule"
+                  onClick={() => toggle("schedule")}
+                >
+                  <span>TODAY&apos;S SCHEDULE</span>
+                  <span className={styles.lineCount}>{open === "schedule" ? "▴" : "▾"}</span>
+                </button>
+                {open === "schedule" && (
+                  <div id="idle-schedule" className={styles.sheetLine}>
+                    <div className={styles.sched}>
+                      <ScheduleRow
+                        time={timeLabel(idle.typicalStart.MORNING)}
+                        name="Morning pickup"
+                        done={idle.morningDone}
+                        next={!idle.morningDone}
+                      />
+                      <ScheduleRow
+                        time={timeLabel(idle.typicalStart.AFTERNOON)}
+                        name="Afternoon run home"
+                        done={idle.afternoonDone}
+                        next={idle.morningDone && !idle.afternoonDone}
+                      />
+                    </div>
+                    <a className={styles.allStops} href={`/history?child=${student.id}`}>
+                      Trip history
+                    </a>
+                  </div>
+                )}
+              </>
+            )}
+
+            {pickupInitial && (
+              <>
+                <button
+                  type="button"
+                  className={`${styles.lineToggle} ${idle ? styles.lineToggleSplit : ""}`}
+                  aria-expanded={open === "pickup"}
+                  aria-controls="idle-pickup"
+                  onClick={() => toggle("pickup")}
+                >
+                  <span>PICKUP SPOT</span>
+                  <span className={styles.lineCount}>
+                    {student.pickupLat != null ? "set" : "not set"} {open === "pickup" ? "▴" : "▾"}
+                  </span>
+                </button>
+                {open === "pickup" && (
+                  <div id="idle-pickup" className={styles.sheetLine}>
+                    <PickupEditor
+                      studentId={student.id}
+                      initial={pickupInitial}
+                      hasSaved={student.pickupLat != null && student.pickupLng != null}
+                    />
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
-
-        {hasBus && <AbsenceToggle studentId={student.id} firstName={firstName} />}
-      </section>
-
-      {hasBus && idle && (
-        <>
-          <div className={styles.linehead}>
-            <h2>TODAY&apos;S SCHEDULE</h2>
-            <a href={`/history?child=${student.id}`}>History</a>
-          </div>
-
-          <div className={styles.sched}>
-            <ScheduleRow
-              time={timeLabel(idle.typicalStart.MORNING)}
-              name="Morning pickup"
-              done={idle.morningDone}
-              next={!idle.morningDone}
-            />
-            <ScheduleRow
-              time={timeLabel(idle.typicalStart.AFTERNOON)}
-              name="Afternoon run home"
-              done={idle.afternoonDone}
-              next={idle.morningDone && !idle.afternoonDone}
-            />
-          </div>
-        </>
-      )}
-
-      {hasBus && pickupInitial && (
-        <>
-          <div className={styles.linehead}>
-            <h2>PICKUP SPOT</h2>
-          </div>
-          <PickupEditor
-            studentId={student.id}
-            initial={pickupInitial}
-            hasSaved={student.pickupLat != null && student.pickupLng != null}
-          />
-        </>
-      )}
+      </div>
     </>
   );
 }

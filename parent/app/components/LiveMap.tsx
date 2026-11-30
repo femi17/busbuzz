@@ -73,6 +73,7 @@ export default function LiveMap({
   updatedAt = null,
   fixTime = null,
   full = false,
+  idle = false,
   insetTop = 0,
   insetBottom = 0,
 }: {
@@ -86,6 +87,8 @@ export default function LiveMap({
   fixTime?: number | null;
   /** Fill the screen (the live Track screen) with HUD overlays on top. */
   full?: boolean;
+  /** No trip running: show the route + stop only, no live/GPS tag. */
+  idle?: boolean;
   /** Pixels hidden under the HUD at the top / the sheet + tab bar at the bottom (full mode). */
   insetTop?: number;
   insetBottom?: number;
@@ -435,7 +438,9 @@ export default function LiveMap({
     >
       <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
 
-      {!ready && <FallbackMap />}
+      {/* Full screen: plain ground colour while tiles load — the sketch
+          only reads at card size. */}
+      {!ready && !full && <FallbackMap />}
 
       {!full && speedKmh != null && (
         <div className={styles.speed}>
@@ -447,10 +452,12 @@ export default function LiveMap({
           Follow bus
         </button>
       )}
-      <div className={styles.maptag}>
-        <span className={styles.livedot} />
-        {agoText ? `LIVE · updated ${agoText}` : "LIVE · waiting for GPS"}
-      </div>
+      {!idle && (
+        <div className={styles.maptag}>
+          <span className={styles.livedot} />
+          {agoText ? `LIVE · updated ${agoText}` : "LIVE · waiting for GPS"}
+        </div>
+      )}
     </div>
   );
 }

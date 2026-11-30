@@ -26,7 +26,9 @@ export const metadata: Metadata = {
   applicationName: "BusBuzz",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
+    // Content draws under the iOS status bar (the map runs to the top edge);
+    // non-map screens pad by env(safe-area-inset-top) + a dark bar in globals.
+    statusBarStyle: "black-translucent",
     title: "BusBuzz",
   },
 };

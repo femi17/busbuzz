@@ -45,6 +45,22 @@ body {
            calc(96px + env(safe-area-inset-bottom));
 }
 
+/* iOS status bar is translucent (layout.tsx) so the Track map can run under
+   it. Every other screen gets a solid dark strip there instead, so the
+   white clock/battery icons never sit on the light paper background. The
+   Track screen's fixed full-screen map paints over this strip. */
+body::before {
+  content: "";
+  position: fixed;
+  z-index: 50;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top, 0px);
+  background: var(--asphalt);
+  pointer-events: none;
+}
+
 a { color: inherit; text-decoration: none; }
 button { font-family: inherit; cursor: pointer; }
 
