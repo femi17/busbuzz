@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -35,6 +36,14 @@ import { color, radius, space } from './theme';
 // start-trip edge function resolves direction.
 function lagosHour(d: Date = new Date()): number {
   return (d.getUTCHours() + 1) % 24;
+}
+
+/** Midnight today in Lagos, as an ISO instant (independent of the phone's timezone). */
+function lagosMidnightIso(): string {
+  const DAY = 86_400_000;
+  const HOUR = 3_600_000;
+  const lagosNow = Date.now() + HOUR;
+  return new Date(Math.floor(lagosNow / DAY) * DAY - HOUR).toISOString();
 }
 
 type Props = NativeStackScreenProps<DriverStackParamList, 'Today'>;
@@ -190,14 +199,12 @@ export default function TodayScreen({ navigation }: Props) {
       // Which runs already finished today. trips.direction can be null on
       // older rows, so fall back to the start hour — same rule used below to
       // derive an active trip's direction.
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
       const { data: completedTrips } = await supabase
         .from('trips')
         .select('direction, started_at')
         .eq('bus_id', bus.id)
         .eq('status', 'COMPLETED')
-        .gte('started_at', todayStart.toISOString());
+        .gte('started_at', lagosMidnightIso());
 
       let morningDoneToday = false;
       let afternoonDoneToday = false;
@@ -321,6 +328,36 @@ export default function TodayScreen({ navigation }: Props) {
     // dashboard reflects the latest arrangement and trip state.
     const unsubscribe = navigation.addListener('focus', loadData);
     return unsubscribe;
+  }, [loadData, navigation]);
+
+  // The kiosk phone sits on this screen all day, so the run must follow the
+  // clock without anyone navigating: when Lagos time crosses 12:00 (or
+  // midnight), or the phone wakes up, reload — otherwise "morning run done"
+  // never turns into the afternoon drop-off, and a morning START left on
+  // screen past noon would begin a MORNING run in the afternoon.
+  useEffect(() => {
+    let half = lagosHour() < 12;
+    let day = lagosMidnightIso();
+    const check = () => {
+      const nowHalf = lagosHour() < 12;
+      const nowDay = lagosMidnightIso();
+      if (nowHalf === half && nowDay === day) return;
+      half = nowHalf;
+      day = nowDay;
+      if (navigation.isFocused()) loadData();
+    };
+    const timer = setInterval(check, 30_000);
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active' && navigation.isFocused()) {
+        half = lagosHour() < 12;
+        day = lagosMidnightIso();
+        loadData();
+      }
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
   }, [loadData, navigation]);
 
   async function handleStartTrip() {

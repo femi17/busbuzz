@@ -167,18 +167,23 @@ Deno.serve(async (req: Request) => {
   }
 
   // Which run is this? Dedicated routes carry their own direction; a BOTH
-  // route uses the client-sent direction, falling back to the local clock
+  // route follows the Lagos clock
   // (Africa/Lagos, UTC+1 — the edge runtime clock is UTC). Resolved before
   // the insert below so it can be persisted on the trip row itself — it used
   // to only ever exist as a local variable here, so nothing downstream
   // (mark-attendance's push text, the parent app's "dropped off at
   // school"/"at home" label) could tell a morning run from an afternoon one
   // on a BOTH-type route once the trip existed.
+  //
+  // A BOTH route follows the Lagos clock HERE, not the client's word: older
+  // driver builds left the Today screen on the morning run past noon, so a
+  // START at 2pm sent direction=MORNING and mixed the runs up (morning-only
+  // riders on the drop-off, pickups instead of drop-offs). The app navigates
+  // with the direction this returns, so the clock wins everywhere.
   const lagosHour = (new Date().getUTCHours() + 1) % 24;
+  const clockDirection: 'MORNING' | 'AFTERNOON' = lagosHour < 12 ? 'MORNING' : 'AFTERNOON';
   const direction: 'MORNING' | 'AFTERNOON' =
-    route.type === 'MORNING' || route.type === 'AFTERNOON'
-      ? route.type
-      : validated.direction ?? (lagosHour < 12 ? 'MORNING' : 'AFTERNOON');
+    route.type === 'MORNING' || route.type === 'AFTERNOON' ? route.type : clockDirection;
 
   // Insert new trip
   const { data: trip, error: tripInsertError } = await serviceSupabase
