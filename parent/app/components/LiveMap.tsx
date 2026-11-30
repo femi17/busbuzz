@@ -32,7 +32,7 @@ const RESUME_FOLLOW_MS = 8000;
 const TRAIL_FRAME_MS = 120;
 
 /** Top-down Lagos "danfo"-yellow school bus, nose pointing up (north). */
-const BUS_SVG = `
+export const BUS_SVG = `
 <svg width="30" height="52" viewBox="0 0 30 52" aria-hidden="true">
   <rect x="3" y="2" width="24" height="48" rx="7" fill="#1A1712" opacity=".18" transform="translate(1.5 2)"/>
   <rect x="3" y="2" width="24" height="48" rx="7" fill="#F4B01A" stroke="#1A1712" stroke-width="2"/>

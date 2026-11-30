@@ -1,53 +1,80 @@
-/* Welcome / login — ported from /design/mockups/parent-onboarding.html */
-
-.wrap {
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-}
-
-.hero {
-  position: relative;
-  /* Grows to absorb spare height (fills the gap under the form on tall
-     screens) but can also shrink so the whole screen fits in one viewport —
-     no scrolling on shorter phones. */
-  flex: 1 1 auto;
-  min-height: 0;
-  background: var(--asphalt);
+/* Sign-in: a full-screen live map (the same bus + trail as the Track
+   screen) with the sign-in card at the bottom. */
+.screen {
+  position: fixed;
+  z-index: 51; /* above the status-bar strip in globals.css */
+  inset: 0;
   overflow: hidden;
+  background: #ede7d7;
 }
-.hero svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.cap { position: absolute; left: 26px; bottom: 22px; right: 26px; }
-.brand {
+.screen::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(env(safe-area-inset-top, 0px) * 1.8);
+  background: linear-gradient(rgba(26, 23, 18, 0.55), rgba(26, 23, 18, 0));
+  pointer-events: none;
+}
+.brandPill {
+  position: absolute;
+  z-index: 3;
+  top: max(12px, calc(env(safe-area-inset-top) + 6px));
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 14px 0 12px;
+  border-radius: 14px;
+  background: var(--asphalt);
+  color: var(--paper);
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0.22em;
-  color: var(--danfo);
   font-weight: 600;
+  letter-spacing: 0.22em;
+  box-shadow: 0 6px 18px -6px rgba(26, 23, 18, 0.55);
 }
-.hero h1 {
-  font-family: var(--display);
-  font-size: 34px;
-  font-weight: 800;
-  color: var(--paper);
-  line-height: 1.02;
-  letter-spacing: -0.02em;
-  margin-top: 10px;
-}
-.hero h1 em { font-style: normal; color: var(--danfo); }
-
-.body {
-  padding: 26px 26px calc(30px + env(safe-area-inset-bottom));
-  flex: 0 0 auto;
+.sheet {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 480px;
+  max-height: calc(100dvh - 70px - env(safe-area-inset-top));
+  overflow-y: auto;
+  padding: 26px 24px calc(24px + env(safe-area-inset-bottom));
+  background: var(--paper);
+  border-radius: 28px 28px 0 0;
+  box-shadow: 0 -14px 34px -16px rgba(26, 23, 18, 0.5);
   display: flex;
   flex-direction: column;
 }
+.title {
+  font-family: var(--display);
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: -0.02em;
+  color: var(--asphalt);
+  margin-bottom: 10px;
+  text-wrap: balance;
+}
+.title em { font-style: normal; color: var(--danfo-deep); }
+@media (min-width: 520px) {
+  .sheet { bottom: 16px; border-radius: 28px; }
+}
+
 .lead {
   font-size: 15px;
   color: var(--muted);
   line-height: 1.5;
   font-weight: 500;
-  margin-bottom: 22px;
+  margin-bottom: 20px;
 }
 
 .field { margin-bottom: 14px; }
