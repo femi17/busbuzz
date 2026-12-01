@@ -166,13 +166,27 @@ Deno.serve(async (req: Request) => {
     // Trips for this school in range.
     const { data: trips, error: tripsError } = await service
       .from('trips')
-      .select('id, route:routes!inner(school_id)')
+      .select('id, direction, started_at, route:routes!inner(school_id, type)')
       .eq('route.school_id', schoolId)
       .gte('started_at', startDateISO)
       .lt('started_at', endDateExclusiveISO);
     if (tripsError) throw tripsError;
 
     const tripIds = (trips ?? []).map((t: { id: string }) => t.id);
+    // Only pickup runs measure how long a child keeps the bus waiting at
+    // their stop; on the drop-off run they board at school.
+    const pickupTripIds = new Set<string>();
+    for (const t of (trips ?? []) as Array<{
+      id: string; direction: string | null; started_at: string;
+      route: { type?: string } | null;
+    }>) {
+      const dir =
+        t.direction ??
+        (t.route?.type === 'MORNING' || t.route?.type === 'AFTERNOON'
+          ? t.route.type
+          : new Date(t.started_at).getUTCHours() < 11 ? 'MORNING' : 'AFTERNOON');
+      if (dir === 'MORNING') pickupTripIds.add(t.id);
+    }
 
     const boardedCount: Record<string, number> = {};
     const absentCount: Record<string, number> = {};
@@ -183,7 +197,7 @@ Deno.serve(async (req: Request) => {
       const [attendanceRes, triggersRes] = await Promise.all([
         service
           .from('attendance')
-          .select('student_id, trip_id, status, marked_at')
+          .select('student_id, trip_id, status, marked_at, boarded_at')
           .in('trip_id', tripIds),
         service
           .from('trip_stop_triggers')
@@ -202,16 +216,20 @@ Deno.serve(async (req: Request) => {
       }
 
       for (const row of attendanceRes.data ?? []) {
-        if (row.status === 'BOARDED') {
+        // A ride ends as DROPPED_OFF — it still counts as having boarded.
+        if (row.status === 'BOARDED' || row.status === 'DROPPED_OFF') {
           boardedCount[row.student_id] = (boardedCount[row.student_id] ?? 0) + 1;
+          // boarded_at survives the later drop-off at school; marked_at is
+          // only a boarding time while the row is still BOARDED.
+          const boardedAt = row.boarded_at ?? (row.status === 'BOARDED' ? row.marked_at : null);
           const stopId = studentStopId.get(row.student_id) ?? null;
-          const arrival = stopId
+          const arrival = stopId && pickupTripIds.has(row.trip_id)
             ? arrivalByTripStop.get(`${row.trip_id}:${stopId}`)
             : undefined;
-          if (arrival !== undefined && row.marked_at) {
+          if (arrival !== undefined && boardedAt) {
             const delaySec = Math.max(
               0,
-              (new Date(row.marked_at).getTime() - arrival) / 1000,
+              (new Date(boardedAt).getTime() - arrival) / 1000,
             );
             delaySum[row.student_id] = (delaySum[row.student_id] ?? 0) + delaySec;
             timed[row.student_id] = (timed[row.student_id] ?? 0) + 1;

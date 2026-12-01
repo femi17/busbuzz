@@ -176,7 +176,17 @@ Deno.serve(async (req: Request) => {
     .maybeSingle();
   const statusChanged = existingAttendance?.status !== validated.status;
 
-  // Upsert attendance record
+  // Upsert attendance record. boarded_at is written only on BOARDED (and
+  // cleared on ABSENT) — a later DROPPED_OFF leaves it alone, so the morning
+  // boarding time survives the drop-off at school (On-Time award metric).
+  const boardedPatch =
+    validated.status === 'BOARDED'
+      ? statusChanged
+        ? { boarded_at: markedAt }
+        : {}
+      : validated.status === 'ABSENT'
+        ? { boarded_at: null }
+        : {};
   const { error: upsertError } = await serviceSupabase
     .from('attendance')
     .upsert(
@@ -186,6 +196,7 @@ Deno.serve(async (req: Request) => {
         status: validated.status,
         marked_by: userData.user.id,
         marked_at: markedAt,
+        ...boardedPatch,
       },
       { onConflict: 'trip_id,student_id' },
     );
@@ -195,6 +206,29 @@ Deno.serve(async (req: Request) => {
       { error: 'Failed to mark attendance', statusCode: 500 },
       500,
     );
+  }
+
+  // Stop the arrival alarm (pickup runs) — the driver has the child or has
+  // given up on them. boarded_at is recorded on the alarm even if the parent
+  // already acknowledged, so the alarm row holds the full arrival → boarded wait.
+  if (statusChanged && (validated.status === 'BOARDED' || validated.status === 'ABSENT')) {
+    try {
+      if (validated.status === 'BOARDED') {
+        await serviceSupabase
+          .from('arrival_alerts')
+          .update({ boarded_at: markedAt })
+          .eq('trip_id', validated.tripId)
+          .eq('student_id', validated.studentId);
+      }
+      await serviceSupabase
+        .from('arrival_alerts')
+        .update({ resolved_at: markedAt, resolved_reason: validated.status })
+        .eq('trip_id', validated.tripId)
+        .eq('student_id', validated.studentId)
+        .is('resolved_at', null);
+    } catch (err) {
+      console.error('[mark-attendance] arrival alert update failed:', err);
+    }
   }
 
   // Realtime broadcast on the private bus channel (non-fatal on failure)

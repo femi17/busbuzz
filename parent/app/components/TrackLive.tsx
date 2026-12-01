@@ -11,7 +11,7 @@ import AbsenceToggle from "./AbsenceToggle";
 import PickupEditor from "./PickupEditor";
 import { createClient } from "@/lib/supabase/client";
 import { estimateETA, haversineDistance } from "@/lib/geo";
-import { playAlertCue, primeAlertCue } from "@/lib/alert-cue";
+import { playAlertCue, primeAlertCue, startArrivalAlarm } from "@/lib/alert-cue";
 import {
   getFirstName,
   getInitials,
@@ -187,6 +187,9 @@ export default function TrackLive({
   // "In your zone — get ready": once per trip, before the arrival card.
   const [showZone, setShowZone] = useState(false);
   const zoneTripRef = useRef<string | null>(null);
+  // Pickup-run alarm acknowledgement ("my child is on the way").
+  const [ackState, setAckState] = useState<"idle" | "sending" | "done" | "error">("idle");
+  const isPickupRun = bundle?.routeType !== "AFTERNOON";
 
   // Sound needs one tap on the page first (browser rule) — unlock it early.
   useEffect(() => primeAlertCue(), []);
@@ -279,6 +282,28 @@ export default function TrackLive({
       setReachedStops({});
       setShowArrival(false);
       setShowZone(false);
+      setAckState("idle");
+    }
+
+    // The server is still ringing this child's arrival alarm — e.g. the parent
+    // opened the app from the notification (iPhone has no notification
+    // buttons). Show the alarm card so they can acknowledge here.
+    async function checkOpenAlarm(tripId: string) {
+      const { data } = await supabase
+        .from("arrival_alerts")
+        .select("id, acknowledged_at, resolved_at")
+        .eq("trip_id", tripId)
+        .eq("student_id", student.id)
+        .maybeSingle();
+      if (!mounted || !data || tripId !== currentTripIdRef.current) return;
+      if (data.acknowledged_at) {
+        setAckState("done");
+      } else if (!data.resolved_at) {
+        arrivalTripRef.current = tripId;
+        zoneTripRef.current = tripId;
+        setShowZone(false);
+        setShowArrival(true);
+      }
     }
 
     // Rebuild the trail + reached-stop log from trip_locations. Seeds a
@@ -379,8 +404,18 @@ export default function TrackLive({
           }
         })
         .on("broadcast", { event: "student_boarded" }, (msg) => {
-          const p = msg.payload as { studentId: string };
-          if (mounted && p.studentId === student.id) setAttendance("BOARDED");
+          // Also carries ABSENT (mark-attendance sends non-drop-offs here).
+          const p = msg.payload as { studentId: string; status?: string };
+          if (mounted && p.studentId === student.id) {
+            setAttendance(p.status === "ABSENT" ? "ABSENT" : "BOARDED");
+          }
+        })
+        .on("broadcast", { event: "arrival_ack" }, (msg) => {
+          // Another parent (or this one, from the notification) acknowledged.
+          const p = msg.payload as { studentId: string; tripId: string };
+          if (mounted && p.studentId === student.id && p.tripId === currentTripIdRef.current) {
+            setAckState("done");
+          }
         })
         .on("broadcast", { event: "student_dropped" }, (msg) => {
           const p = msg.payload as { studentId: string };
@@ -426,6 +461,7 @@ export default function TrackLive({
         currentTripIdRef.current = loaded.id;
         setBreadcrumb([]);
         setReachedStops({});
+        setAckState("idle");
         await resyncTripHistory(loaded.id);
         if (!mounted) return;
         await subscribeToTrip(loaded);
@@ -438,6 +474,7 @@ export default function TrackLive({
         .eq("student_id", student.id)
         .maybeSingle();
       if (mounted && att) setAttendance(att.status as AttendanceStatus);
+      if (mounted) checkOpenAlarm(loaded.id);
     }
 
     // The server already told us about an active trip — subscribe straight
@@ -446,6 +483,7 @@ export default function TrackLive({
       currentTripIdRef.current = bundle.activeTrip.id;
       resyncTripHistory(bundle.activeTrip.id);
       subscribeToTrip(bundle.activeTrip);
+      checkOpenAlarm(bundle.activeTrip.id);
     } else {
       currentTripIdRef.current = null;
       loadIdleInfo();
@@ -533,6 +571,47 @@ export default function TrackLive({
         : `${firstName}'s bus is on the way`
     : "No bus running right now";
 
+  // ── Pickup-run arrival alarm ──────────────────────────────────────────
+  // Keeps ringing until a parent says the child is coming or the driver
+  // marks them (BOARDED / ABSENT). The server re-rings the push in parallel.
+  const childHandled = attendance === "BOARDED" || attendance === "ABSENT" || attendance === "DROPPED_OFF";
+  const alarmRinging = showArrival && !!trip && isPickupRun && !childHandled && ackState !== "done";
+
+  useEffect(() => {
+    if (!alarmRinging) return;
+    const stop = startArrivalAlarm();
+    // Same 4-minute cap as the server's re-rings — never ring forever if
+    // the phone is offline and the ack can't get through.
+    const cap = window.setTimeout(stop, 4 * 60_000);
+    return () => {
+      window.clearTimeout(cap);
+      stop();
+    };
+  }, [alarmRinging]);
+
+  async function acknowledgeArrival() {
+    if (!trip || ackState === "sending") return;
+    setAckState("sending");
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session) throw new Error("no session");
+      const resp = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/ack-arrival`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ tripId: trip.id, studentId: student.id }),
+      });
+      if (!resp.ok) throw new Error("failed");
+      setAckState("done");
+    } catch {
+      setAckState("error");
+    }
+  }
+
   // ── Render ──────────────────────────────────────────────────────────
 
   const arrivalOverlay = showArrival && trip && (
@@ -547,20 +626,55 @@ export default function TrackLive({
             <circle cx="16" cy="18" r="2" fill="#1A1712" />
           </svg>
         </div>
-        <div className={styles.arrivalTitle}>The bus is here</div>
-        <div className={styles.arrivalText}>
-          {bundle?.driver?.name ?? "The driver"} is at{" "}
-          <b>{bundle?.assignedStop?.name ?? "your stop"}</b>
-          {" · "}
-          {new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+        <div className={styles.arrivalTitle}>
+          {isPickupRun && attendance === "BOARDED"
+            ? `${firstName} is on the bus`
+            : isPickupRun && ackState === "done"
+              ? "Alarm off"
+              : "The bus is here"}
         </div>
-        <button
-          type="button"
-          className={styles.arrivalBtn}
-          onClick={() => setShowArrival(false)}
-        >
-          Got it
-        </button>
+        <div className={styles.arrivalText} aria-live="polite">
+          {isPickupRun && attendance === "BOARDED" ? (
+            <>The driver has marked {firstName} as boarded.</>
+          ) : isPickupRun && ackState === "done" ? (
+            <>
+              Thanks. Please bring {firstName} to{" "}
+              <b>{bundle?.assignedStop?.name ?? "the bus"}</b> now.
+            </>
+          ) : (
+            <>
+              {bundle?.driver?.name ?? "The driver"} is at{" "}
+              <b>{bundle?.assignedStop?.name ?? "your stop"}</b>
+              {" · "}
+              {new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+            </>
+          )}
+        </div>
+        {alarmRinging ? (
+          <>
+            <button
+              type="button"
+              className={styles.arrivalBtn}
+              onClick={acknowledgeArrival}
+              disabled={ackState === "sending"}
+            >
+              {ackState === "sending" ? "Sending…" : `✅ ${firstName} is on the way`}
+            </button>
+            {ackState === "error" && (
+              <div className={styles.arrivalText} role="alert">
+                Couldn&apos;t reach BusBuzz. Check your connection and tap again.
+              </div>
+            )}
+          </>
+        ) : (
+          <button
+            type="button"
+            className={styles.arrivalBtn}
+            onClick={() => setShowArrival(false)}
+          >
+            {isPickupRun && attendance === "BOARDED" ? "Close" : "Got it"}
+          </button>
+        )}
       </div>
     </div>
   );

@@ -275,7 +275,7 @@ async function handleAttendance(
   // scope each student's totalTrips to the leg(s) they actually ride.
   const { data: trips, error: tripsError } = await serviceSupabase
     .from('trips')
-    .select('id, direction, route:routes!inner(id, school_id)')
+    .select('id, direction, started_at, route:routes!inner(id, school_id, type)')
     .eq('route.school_id', schoolId)
     .gte('started_at', startDateISO)
     .lt('started_at', endDateExclusiveISO);
@@ -322,6 +322,22 @@ async function handleAttendance(
     return counts.MORNING + counts.AFTERNOON + counts.unknown;
   }
 
+  // Pickup runs only: that's where the bus waits at the child's stop. On the
+  // drop-off run the child boards at school, before the bus reaches their stop.
+  const pickupTripIds = new Set<string>();
+  for (const trip of tripList as Array<{
+    id: string; direction: string | null; started_at: string;
+    route: { type?: string } | null;
+  }>) {
+    const dir =
+      trip.direction ??
+      (trip.route?.type === 'MORNING' || trip.route?.type === 'AFTERNOON'
+        ? trip.route.type
+        // Legacy BOTH-route trip without a direction: before noon Lagos (UTC+1).
+        : new Date(trip.started_at).getUTCHours() < 11 ? 'MORNING' : 'AFTERNOON');
+    if (dir === 'MORNING') pickupTripIds.add(trip.id);
+  }
+
   // Student → assigned stop, so a boarding can be matched to its stop-arrival time.
   const studentStopId: Record<string, string | null> = {};
   for (const s of studentList) {
@@ -340,7 +356,7 @@ async function handleAttendance(
     const [attendanceRes, triggersRes] = await Promise.all([
       serviceSupabase
         .from('attendance')
-        .select('student_id, trip_id, status, marked_at')
+        .select('student_id, trip_id, status, marked_at, boarded_at')
         .in('trip_id', tripIds),
       serviceSupabase
         .from('trip_stop_triggers')
@@ -365,16 +381,20 @@ async function handleAttendance(
     }
 
     for (const row of attendanceRes.data ?? []) {
-      if (row.status === 'BOARDED') {
+      // A ride ends as DROPPED_OFF — it still counts as having boarded.
+      if (row.status === 'BOARDED' || row.status === 'DROPPED_OFF') {
         boardedCounts[row.student_id] = (boardedCounts[row.student_id] ?? 0) + 1;
+        // boarded_at survives the later drop-off; marked_at is the fallback
+        // only while the row is still BOARDED.
+        const boardedAt = row.boarded_at ?? (row.status === 'BOARDED' ? row.marked_at : null);
         const stopId = studentStopId[row.student_id];
-        const arrival = stopId
+        const arrival = stopId && pickupTripIds.has(row.trip_id)
           ? arrivalByTripStop.get(`${row.trip_id}:${stopId}`)
           : undefined;
-        if (arrival !== undefined && row.marked_at) {
+        if (arrival !== undefined && boardedAt) {
           const delaySec = Math.max(
             0,
-            (new Date(row.marked_at).getTime() - arrival) / 1000,
+            (new Date(boardedAt).getTime() - arrival) / 1000,
           );
           boardDelaySum[row.student_id] = (boardDelaySum[row.student_id] ?? 0) + delaySec;
           timedBoardings[row.student_id] = (timedBoardings[row.student_id] ?? 0) + 1;
@@ -516,13 +536,14 @@ async function handleSummary(
     }
   }
 
-  // 8c-3. Distinct students with at least one BOARDED record this range
+  // 8c-3. Distinct students who rode at least once this range (a finished
+  // ride is DROPPED_OFF, so count that as well as still-BOARDED)
   let totalStudentsTransported = 0;
   if (tripIds.length > 0) {
     const { data: boardedRows, error: boardedError } = await serviceSupabase
       .from('attendance')
       .select('student_id')
-      .eq('status', 'BOARDED')
+      .in('status', ['BOARDED', 'DROPPED_OFF'])
       .in('trip_id', tripIds);
 
     if (boardedError) {

@@ -136,6 +136,17 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  // Close any arrival alarm still ringing on this trip (non-fatal).
+  try {
+    await serviceSupabase
+      .from('arrival_alerts')
+      .update({ resolved_at: new Date().toISOString(), resolved_reason: 'TRIP_ENDED' })
+      .eq('trip_id', validated.tripId)
+      .is('resolved_at', null);
+  } catch (err) {
+    console.error('[end-trip] closing arrival alerts failed:', err);
+  }
+
   // Broadcast trip_ended on the private bus channel (non-fatal on failure)
   try {
     const serviceKey = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS')!)['default'];

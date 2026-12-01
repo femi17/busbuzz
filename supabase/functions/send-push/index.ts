@@ -55,6 +55,9 @@ type SendPushBody = {
   // 'trip-updates' (default) or 'arrival-alarm' (alarm-like, for bus-arrival
   // and SOS). Channels are created by the mobile apps at startup.
   channelId?: string;
+  // false = deliver only, don't add to the in-app Alerts history. Used by the
+  // arrival re-rings so one "bus is here" doesn't become a dozen history rows.
+  persist?: boolean;
 };
 
 function validate(input: unknown): SendPushBody | null {
@@ -71,7 +74,8 @@ function validate(input: unknown): SendPushBody | null {
     b.body.length < 1 ||
     b.body.length > 1000 ||
     (b.channelId !== undefined &&
-      (typeof b.channelId !== 'string' || b.channelId.length > 64))
+      (typeof b.channelId !== 'string' || b.channelId.length > 64)) ||
+    (b.persist !== undefined && typeof b.persist !== 'boolean')
   ) {
     return null;
   }
@@ -81,6 +85,7 @@ function validate(input: unknown): SendPushBody | null {
     body: b.body,
     data: (b.data as Record<string, unknown> | undefined) ?? undefined,
     channelId: (b.channelId as string | undefined) ?? undefined,
+    persist: (b.persist as boolean | undefined) ?? true,
   };
 }
 
@@ -155,7 +160,13 @@ async function sendWebPush(
   const payload = JSON.stringify({
     title: validated.title,
     body: validated.body,
-    tag: dataType || validated.channelId || 'trip-updates',
+    // data.tag lets a caller scope replacement — e.g. one arrival alarm per
+    // child, so a re-ring replaces (and re-sounds) that child's notification.
+    tag:
+      (typeof validated.data?.tag === 'string' && validated.data.tag) ||
+      dataType ||
+      validated.channelId ||
+      'trip-updates',
     url: TRACK_TYPES.has(dataType) ? '/' : '/alerts',
     data: validated.data ?? {},
   });
@@ -245,7 +256,7 @@ Deno.serve(async (req: Request) => {
   // Persist in-app notification history (best-effort) — one row per
   // recipient regardless of whether they have a working push token, so it's
   // still visible next time they open the Notifications screen.
-  try {
+  if (validated.persist) try {
     const rows = validated.userIds.map((userId) => ({
       user_id: userId,
       title: validated.title,

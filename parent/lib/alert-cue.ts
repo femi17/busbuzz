@@ -64,3 +64,23 @@ export function playAlertCue(kind: "zone" | "arrival") {
     // audio unavailable — fine
   }
 }
+
+/**
+ * Pickup-run arrival ALARM: chime + buzz on repeat until the returned stop
+ * function is called (parent taps "on the way", driver marks the child, or
+ * the server closes the alarm). Same loudness as a single "arrival" cue,
+ * every few seconds, so a parent with the app open can't miss it.
+ */
+export function startArrivalAlarm(everyMs = 3000): () => void {
+  if (typeof window === "undefined") return () => {};
+  playAlertCue("arrival");
+  const id = window.setInterval(() => playAlertCue("arrival"), everyMs);
+  return () => {
+    window.clearInterval(id);
+    try {
+      navigator.vibrate?.(0);
+    } catch {
+      // fine
+    }
+  };
+}

@@ -64,23 +64,61 @@ self.addEventListener("push", function (event) {
     requireInteraction: urgent,
     data: { url: data.url || "/", ...data.data },
   };
+  // Pickup-run arrival alarm: the server re-rings it every ~20s until a
+  // parent taps "On the way" (or the driver marks the child). The button
+  // acknowledges straight from the notification — no need to open the app.
+  // (iPhone shows no action buttons; tapping opens the app, which has one.)
+  if (type === "arrival" && data.data && data.data.ackToken) {
+    options.actions = [{ action: "ack", title: "✅ On the way" }];
+  }
   event.waitUntil(
     self.registration.showNotification(data.title || "BusBuzz", options),
   );
 });
 
+function openApp(target) {
+  return self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    for (const client of list) {
+      if ("focus" in client) {
+        client.navigate(target);
+        return client.focus();
+      }
+    }
+    return self.clients.openWindow(target);
+  });
+}
+
+function acknowledgeArrival(nd) {
+  // Only ever POST the token to our own Supabase functions endpoint.
+  if (!/^https:\/\/[a-z0-9]+\.supabase\.co\/functions\/v1\/ack-arrival$/.test(nd.ackUrl)) {
+    return Promise.reject(new Error("unexpected ack url"));
+  }
+  return fetch(nd.ackUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ackToken: nd.ackToken }),
+  }).then((resp) => {
+    if (!resp.ok) throw new Error("ack failed " + resp.status);
+    return self.registration.showNotification("Got it — alarm off", {
+      body: "The alarm is off. Please bring your child to the bus now.",
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      tag: nd.tag || "arrival-ack",
+      silent: true,
+    });
+  });
+}
+
 self.addEventListener("notificationclick", function (event) {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || "/";
-  event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      for (const client of list) {
-        if ("focus" in client) {
-          client.navigate(target);
-          return client.focus();
-        }
-      }
-      return self.clients.openWindow(target);
-    }),
-  );
+  const nd = event.notification.data || {};
+  const target = nd.url || "/";
+  if (event.action === "ack" && nd.ackToken && nd.ackUrl) {
+    // If the ack can't reach the server, open the app so the parent can
+    // acknowledge there — never leave them thinking it worked.
+    event.waitUntil(acknowledgeArrival(nd).catch(() => openApp(target)));
+    return;
+  }
+  event.waitUntil(openApp(target));
 });
+
