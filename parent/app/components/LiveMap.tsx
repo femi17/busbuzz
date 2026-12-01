@@ -19,8 +19,23 @@ export type MapStop = {
 const LAGOS: LngLat = [3.3792, 6.5244];
 const BREADCRUMB_SOURCE = "trip-breadcrumb";
 const PLAN_SOURCE = "route-plan";
-const FOLLOW_ZOOM = 15.5;
 const STOPPED_KMH = 3;
+// Camera director (Loota-style): the map holds still and the bus drives
+// across it. The camera only glides when the bus nears the edge of the
+// view, or now and then to tighten the shot as the bus closes on the stop.
+const CAMERA_MS = 1200;
+/** Bus + stop are framed with this much room (px) inside the visible area. */
+const FRAME_PAD_PX = 72;
+/** Never frame bus + stop tighter / wider than this; too far apart → lead the bus instead. */
+const MAX_FRAME_ZOOM = 16.5;
+const MIN_FRAME_ZOOM = 13.5;
+/** Zoom when leading the bus (stop too far away to fit in the same shot). */
+const AHEAD_ZOOM = 15;
+/** Re-frame when the bus gets within this fraction of the visible edge. */
+const COMFORT = 0.12;
+/** How often to check whether the shot should tighten as the bus closes in. */
+const REZOOM_EVERY_MS = 15000;
+const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 // "Doors open" ring follows the DRAWN bus (playback runs behind live).
 const STOP_BELOW_MS = 2 / 3.6;
 const MOVE_ABOVE_MS = 5 / 3.6;
@@ -59,8 +74,10 @@ const lineFeature = (coordinates: LngLat[]) => ({
  * The bus moves by buffered "live TV" playback (lib/bus-playback.ts): drawn
  * about one ping behind live, gliding ALONG THE ROAD between fixes by their
  * timestamps, never corrected, so it can't hop, stall or go backwards. It
- * turns smoothly to face the road, and the trail ends exactly at the bus. The camera follows it; if the
- * parent pans away, following resumes by itself a few seconds after they let go.
+ * turns smoothly to face the road, and the trail ends exactly at the bus. The camera holds still
+ * (bus + the stop it's heading to in one shot) and the bus drives across it; the camera only glides
+ * when the bus nears the edge. If the parent pans/zooms away, following resumes a few seconds after
+ * they let go.
  *
  * Coordinate order is [lng, lat].
  */
@@ -117,6 +134,12 @@ export default function LiveMap({
   // + what playback has drawn since, so the line always ends at the bus.
   const historyCountRef = useRef(0);
   const trailHistoryRef = useRef<LngLat[]>([]);
+  const insetsRef = useRef({ top: 0, bottom: 0 });
+  insetsRef.current = { top: full ? insetTop : 0, bottom: full ? insetBottom : 0 };
+  const destRef = useRef<LngLat | null>(destination);
+  destRef.current = destination;
+  const camBusyRef = useRef(false);
+  const lastFrameAtRef = useRef(0);
   const [ready, setReady] = useState(false);
   const [following, setFollowing] = useState(true);
   const [agoText, setAgoText] = useState<string | null>(null);
@@ -155,9 +178,78 @@ export default function LiveMap({
     resumeTimerRef.current = null;
     followRef.current = true;
     setFollowing(true);
+    reframe(700);
+  }
+
+  /** The visible part of the map (between the HUD and the bottom sheet). */
+  function viewBox(map: MapLibreMap) {
+    const c = map.getContainer();
+    const { top, bottom } = insetsRef.current;
+    const w = c.clientWidth;
+    const h = c.clientHeight;
+    return { w, h, top, bottom, visH: Math.max(80, h - top - bottom) };
+  }
+
+  /**
+   * The shot the camera should hold: the bus AND the stop it's heading to
+   * when they fit at a sensible zoom; otherwise the bus, with the view
+   * centred ahead of it so it drives into open map.
+   */
+  function idealCamera(map: MapLibreMap, pos: LngLat): { center: LngLat; zoom: number } {
+    const { w, visH } = viewBox(map);
+    const z0 = map.getZoom();
+    const dest = destRef.current;
+    if (dest) {
+      const a = map.project(pos);
+      const b = map.project(dest);
+      const availW = Math.max(40, w - 2 * FRAME_PAD_PX);
+      const availH = Math.max(40, visH - 2 * FRAME_PAD_PX);
+      const fit =
+        z0 + Math.log2(Math.min(availW / Math.max(1, Math.abs(a.x - b.x)), availH / Math.max(1, Math.abs(a.y - b.y))));
+      if (fit >= MIN_FRAME_ZOOM) {
+        return { center: [(pos[0] + dest[0]) / 2, (pos[1] + dest[1]) / 2], zoom: Math.min(MAX_FRAME_ZOOM, fit) };
+      }
+    }
+    const scale = 2 ** (AHEAD_ZOOM - z0);
+    const p = map.project(pos);
+    const rad = ((headingRef.current - map.getBearing()) * Math.PI) / 180;
+    const lead = (0.22 * visH) / scale; // in today's-zoom pixels
+    const ahead = map.unproject([p.x + Math.sin(rad) * lead, p.y - Math.cos(rad) * lead]);
+    return { center: [ahead.lng, ahead.lat], zoom: AHEAD_ZOOM };
+  }
+
+  function reframe(duration = CAMERA_MS) {
     const map = mapRef.current;
     const pos = shownRef.current;
-    if (map && pos) map.easeTo({ center: pos, zoom: Math.max(map.getZoom(), 14), duration: 700 });
+    if (!map || !pos) return;
+    const cam = idealCamera(map, pos);
+    lastFrameAtRef.current = performance.now();
+    if (prefersReducedMotion() || duration === 0) {
+      map.jumpTo(cam);
+      return;
+    }
+    camBusyRef.current = true;
+    map.easeTo({ ...cam, duration, easing: easeInOut });
+  }
+
+  /** Called as the bus moves: glide the camera only when the shot needs it. */
+  function keepInView(pos: LngLat) {
+    const map = mapRef.current;
+    if (!map || !followRef.current || camBusyRef.current) return;
+    const { w, h, top, bottom, visH } = viewBox(map);
+    const p = map.project(pos);
+    const mx = Math.min(COMFORT * w, FRAME_PAD_PX - 20);
+    const my = Math.min(COMFORT * visH, FRAME_PAD_PX - 20);
+    if (p.x < mx || p.x > w - mx || p.y < top + my || p.y > h - bottom - my) {
+      reframe();
+      return;
+    }
+    // Closing in on the stop: tighten the shot now and then, not every frame.
+    const now = performance.now();
+    if (destRef.current && now - lastFrameAtRef.current > REZOOM_EVERY_MS) {
+      lastFrameAtRef.current = now;
+      if (idealCamera(map, pos).zoom - map.getZoom() > 0.6) reframe();
+    }
   }
 
   useEffect(() => {
@@ -183,17 +275,30 @@ export default function LiveMap({
 
       // The parent took over the camera: pause following, and hand it back
       // to the bus a few seconds after they let go.
-      map.on("dragstart", () => {
+      // (Pinch-zoom / rotate count too — only gestures carry originalEvent,
+      // our own camera glides don't.)
+      const takeOver = (e: { originalEvent?: unknown }) => {
+        if (!e.originalEvent) return;
         if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
         resumeTimerRef.current = null;
         followRef.current = false;
         setFollowing(false);
-      });
-      map.on("dragend", () => {
+      };
+      const handBack = (e: { originalEvent?: unknown }) => {
+        if (!e.originalEvent) return;
         if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
         resumeTimerRef.current = setTimeout(() => {
           if (!cancelled && !followRef.current) followBus();
         }, RESUME_FOLLOW_MS);
+      };
+      map.on("dragstart", takeOver);
+      map.on("zoomstart", takeOver);
+      map.on("rotatestart", takeOver);
+      map.on("dragend", handBack);
+      map.on("zoomend", handBack);
+      map.on("rotateend", handBack);
+      map.on("moveend", () => {
+        camBusyRef.current = false;
       });
 
       map.on("load", () => {
@@ -356,7 +461,7 @@ export default function LiveMap({
       stoppedRef.current = speedKmh != null && speedKmh < STOPPED_KMH;
       el.classList.toggle(styles.busStopped, stoppedRef.current);
       drawTrail();
-      map.flyTo({ center: to, zoom: FOLLOW_ZOOM, duration: reduced ? 0 : 1400 });
+      reframe(reduced ? 0 : 1400);
       return;
     }
 
@@ -367,7 +472,7 @@ export default function LiveMap({
       recomputeTrail();
       shownRef.current = to;
       busMarkerRef.current.setLngLat(to);
-      if (followRef.current) map.jumpTo({ center: to });
+      keepInView(to);
       drawTrail();
       return;
     }
@@ -386,7 +491,7 @@ export default function LiveMap({
       if (!f || !marker) return;
       shownRef.current = f.pos;
       marker.setLngLat(f.pos);
-      if (followRef.current) mapRef.current?.jumpTo({ center: f.pos });
+      keepInView(f.pos);
 
       // Ease toward the road's direction (no per-vertex snapping).
       const body = busBodyRef.current;
@@ -415,6 +520,13 @@ export default function LiveMap({
     rafRef.current = requestAnimationFrame(step);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busLng, busLat, ready]);
+
+  // New target stop (e.g. child's stop done → heading to school): re-frame once.
+  const destKey = destination ? `${destination[0]},${destination[1]}` : "";
+  useEffect(() => {
+    if (ready && busMarkerRef.current && followRef.current) reframe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [destKey]);
 
   // "updated Xs ago" — ticks every second off the last ping time.
   useEffect(() => {
