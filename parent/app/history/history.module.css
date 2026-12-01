@@ -21,8 +21,8 @@
   flex-shrink: 0;
 }
 .icon svg { width: 22px; height: 22px; }
-.morning { background: rgba(244, 176, 26, 0.16); color: var(--danfo-deep); }
-.afternoon { background: rgba(26, 23, 18, 0.06); color: var(--asphalt); }
+.morning { background: rgba(255, 201, 0, 0.16); color: var(--asphalt); }
+.afternoon { background: rgba(10, 14, 25, 0.06); color: var(--asphalt); }
 
 .body { flex: 1; min-width: 0; }
 .route { font-size: 15px; font-weight: 600; }
@@ -48,9 +48,9 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
-.onTime { color: var(--signal); background: rgba(31, 169, 113, 0.12); }
-.late { color: var(--danfo-deep); background: rgba(244, 176, 26, 0.16); }
-.absent { color: var(--muted); background: rgba(26, 23, 18, 0.06); }
+.onTime { color: var(--signal); background: rgba(22, 163, 74, 0.12); }
+.late { color: var(--asphalt); background: rgba(255, 201, 0, 0.16); }
+.absent { color: var(--muted); background: rgba(10, 14, 25, 0.06); }
 
 /* trip rows link to the journey replay */
 .tripLink {

@@ -112,7 +112,7 @@ export default function LoginMap({ insetBottom }: { insetBottom: number }) {
           source: PLAN,
           layout: { "line-cap": "round", "line-join": "round" },
           paint: {
-            "line-color": "#1A1712",
+            "line-color": "#0A0E19",
             "line-width": 5,
             "line-opacity": 0.55,
             "line-dasharray": [0.6, 1.6],
@@ -124,7 +124,7 @@ export default function LoginMap({ insetBottom }: { insetBottom: number }) {
           type: "line",
           source: TRAIL,
           layout: { "line-cap": "round", "line-join": "round" },
-          paint: { "line-color": "#F4B01A", "line-width": 5, "line-opacity": 0.95 },
+          paint: { "line-color": "#FFC900", "line-width": 5, "line-opacity": 0.95 },
         });
 
         const draw = (d: number, heading: number) => {

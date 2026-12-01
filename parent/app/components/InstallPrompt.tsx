@@ -41,14 +41,14 @@ export default function InstallPrompt() {
           width: 42,
           height: 42,
           borderRadius: 12,
-          background: "rgba(244,176,26,.16)",
+          background: "rgba(255, 201, 0,.16)",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           flexShrink: 0,
         }}
       >
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#D9930A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0A0E19" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <rect x="5" y="2" width="14" height="20" rx="3" />
           <path d="M12 18h.01" />
         </svg>
@@ -58,8 +58,8 @@ export default function InstallPrompt() {
           Add BusBuzz to your Home Screen
         </div>
         <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2, lineHeight: 1.4 }}>
-          Tap <b style={{ color: "var(--danfo-deep)" }}>Share ↑</b> then{" "}
-          <b style={{ color: "var(--danfo-deep)" }}>Add to Home Screen</b> to get arrival alerts on iPhone.
+          Tap <b style={{ color: "var(--asphalt)" }}>Share ↑</b> then{" "}
+          <b style={{ color: "var(--asphalt)" }}>Add to Home Screen</b> to get arrival alerts on iPhone.
         </div>
       </div>
     </div>

@@ -18,10 +18,10 @@
   flex-shrink: 0;
 }
 .dot svg { width: 20px; height: 20px; }
-.boarded { background: rgba(31, 169, 113, 0.14); color: var(--signal); }
-.approach { background: rgba(244, 176, 26, 0.16); color: var(--danfo-deep); }
-.dropped { background: rgba(26, 23, 18, 0.06); color: var(--asphalt); }
-.sos { background: rgba(232, 65, 42, 0.14); color: var(--alert); }
+.boarded { background: rgba(22, 163, 74, 0.14); color: var(--signal); }
+.approach { background: rgba(255, 201, 0, 0.16); color: var(--asphalt); }
+.dropped { background: rgba(10, 14, 25, 0.06); color: var(--asphalt); }
+.sos { background: rgba(220, 38, 38, 0.14); color: var(--alert); }
 
 .body { flex: 1; min-width: 0; }
 .head {
@@ -41,14 +41,14 @@
 
 /* an SOS gets the full alert treatment */
 .sosRow {
-  background: rgba(232, 65, 42, 0.06);
-  border: 1px solid rgba(232, 65, 42, 0.3);
+  background: rgba(220, 38, 38, 0.06);
+  border: 1px solid rgba(220, 38, 38, 0.3);
   border-radius: 16px;
   padding: 13px;
   margin: 4px 0;
 }
 .sosRow .title { color: var(--alert); }
-.sosRow { border-bottom: 1px solid rgba(232, 65, 42, 0.3); }
+.sosRow { border-bottom: 1px solid rgba(220, 38, 38, 0.3); }
 
 .unread {
   width: 7px;

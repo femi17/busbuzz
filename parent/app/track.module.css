@@ -23,7 +23,7 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #f4b01a, #d9930a);
+  background: linear-gradient(135deg, #FFC900, #E0AD00);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -65,13 +65,13 @@
   height: 7px;
   border-radius: 50%;
   background: var(--signal);
-  box-shadow: 0 0 0 0 rgba(31, 169, 113, 0.6);
+  box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.6);
   animation: pulse 2s infinite;
 }
 @keyframes pulse {
-  0% { box-shadow: 0 0 0 0 rgba(31, 169, 113, 0.5); }
-  70% { box-shadow: 0 0 0 8px rgba(31, 169, 113, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(31, 169, 113, 0); }
+  0% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.5); }
+  70% { box-shadow: 0 0 0 8px rgba(22, 163, 74, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0); }
 }
 .time {
   font-family: var(--mono);
@@ -91,7 +91,7 @@
   color: var(--muted);
   letter-spacing: 0;
 }
-.where { font-size: 14px; color: #cfc7b8; font-weight: 500; }
+.where { font-size: 14px; color: #CFCFCB; font-weight: 500; }
 .where b { color: var(--paper); font-weight: 600; }
 
 /* map */
@@ -101,7 +101,7 @@
   overflow: hidden;
   height: 300px;
   position: relative;
-  background: #ede7d7;
+  background: #EDEDEB;
   border: 1px solid var(--line);
 }
 /* Only the pre-load illustration fills the map — a bare ".map svg" rule
@@ -111,7 +111,7 @@
   position: absolute;
   left: 14px;
   bottom: 14px;
-  background: rgba(26, 23, 18, 0.82);
+  background: rgba(10, 14, 25, 0.82);
   color: var(--paper);
   font-family: var(--mono);
   font-size: 11px;
@@ -153,7 +153,7 @@
   color: var(--muted);
   font-weight: 600;
 }
-.linehead a { font-size: 13px; color: var(--danfo-deep); font-weight: 600; }
+.linehead a { font-size: 13px; color: var(--asphalt); font-weight: 600; text-decoration: underline; text-decoration-color: var(--danfo); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 
 .spine { position: relative; padding-left: 6px; }
 .stop {
@@ -202,7 +202,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 0 0 6px rgba(244, 176, 26, 0.22), 0 6px 14px -4px rgba(217, 147, 10, 0.6);
+  box-shadow: 0 0 0 6px rgba(255, 201, 0, 0.22), 0 6px 14px -4px rgba(224, 173, 0, 0.6);
   margin-left: -7px;
 }
 .mine .node { border-color: var(--asphalt); background: var(--paper); }
@@ -218,9 +218,9 @@
   padding: 4px 9px;
   border-radius: 20px;
 }
-.tagDone { color: var(--signal); background: rgba(31, 169, 113, 0.1); }
+.tagDone { color: var(--signal); background: rgba(22, 163, 74, 0.1); }
 .tagMine { color: var(--asphalt); background: var(--danfo); }
-.tagNow { color: var(--danfo-deep); background: rgba(244, 176, 26, 0.14); }
+.tagNow { color: var(--asphalt); background: rgba(255, 201, 0, 0.14); }
 
 /* ---- idle / off-hours state (no bus running right now) ---- */
 .idle {
@@ -268,7 +268,7 @@
   gap: 7px;
   line-height: 1.4;
 }
-.idleNote svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--danfo-deep); }
+.idleNote svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--asphalt); }
 
 /* today's schedule (idle) */
 .sched { margin-top: 6px; }
@@ -299,7 +299,7 @@
   border-radius: 20px;
   white-space: nowrap;
 }
-.schedDone { color: var(--signal); background: rgba(31, 169, 113, 0.12); }
+.schedDone { color: var(--signal); background: rgba(22, 163, 74, 0.12); }
 .schedNext { color: var(--asphalt); background: var(--danfo); }
 
 /* last-trip recap (idle) */
@@ -307,8 +307,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  background: rgba(31, 169, 113, 0.08);
-  border: 1px solid rgba(31, 169, 113, 0.28);
+  background: rgba(22, 163, 74, 0.08);
+  border: 1px solid rgba(22, 163, 74, 0.28);
   border-radius: 16px;
   padding: 13px 15px;
   margin-top: 14px;
@@ -381,8 +381,8 @@
   margin-top: 14px;
 }
 .absenceOn {
-  background: rgba(232, 65, 42, 0.06);
-  border-color: rgba(232, 65, 42, 0.3);
+  background: rgba(220, 38, 38, 0.06);
+  border-color: rgba(220, 38, 38, 0.3);
 }
 .absenceConfirm { flex-direction: column; align-items: stretch; }
 .absenceText {
@@ -420,7 +420,7 @@
   color: var(--asphalt);
 }
 .absenceDanger {
-  background: #e8412a;
+  background: #DC2626;
   border: none;
   color: #fff;
 }
@@ -446,7 +446,7 @@
   transform: rotate(-45deg);
   background: var(--danfo);
   border: 3px solid #fff;
-  box-shadow: 0 3px 8px rgba(26, 23, 18, 0.35);
+  box-shadow: 0 3px 8px rgba(10, 14, 25, 0.35);
   cursor: grab;
 }
 .pickupBar {
@@ -467,7 +467,7 @@
   flex: 1;
   font-size: 13px;
   font-weight: 700;
-  color: #1fa971;
+  color: #16A34A;
 }
 
 /* Multi-child switcher — one avatar per child in the header */
@@ -493,7 +493,7 @@ a.avatar { text-decoration: none; }
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: rgba(26, 23, 18, 0.06);
+  background: rgba(10, 14, 25, 0.06);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -534,7 +534,7 @@ a.avatar { text-decoration: none; }
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(26, 23, 18, 0.45);
+  background: rgba(10, 14, 25, 0.45);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -548,7 +548,7 @@ a.avatar { text-decoration: none; }
   border-radius: 24px;
   padding: 26px 22px 20px;
   text-align: center;
-  box-shadow: 0 18px 50px rgba(26, 23, 18, 0.35);
+  box-shadow: 0 18px 50px rgba(10, 14, 25, 0.35);
 }
 .arrivalBadge {
   width: 64px;
@@ -631,10 +631,10 @@ a.avatar { text-decoration: none; }
   border-radius: 50%;
   background: var(--paper);
   border: 3px solid var(--ink);
-  box-shadow: 0 1px 3px rgba(26, 23, 18, 0.3);
+  box-shadow: 0 1px 3px rgba(10, 14, 25, 0.3);
 }
-.stopPin[data-state="done"] { background: var(--danfo); border-color: var(--danfo-deep); }
-.stopPin[data-state="next"] { border-color: var(--danfo-deep); background: #fff3d1; }
+.stopPin[data-state="done"] { background: var(--danfo); border-color: var(--asphalt); }
+.stopPin[data-state="next"] { border-color: var(--asphalt); background: #FFF8D6; }
 /* The child's own stop is the landmark: bigger, ink, with a yellow core. */
 .stopPin[data-state="mine"] {
   width: 22px;
@@ -667,7 +667,7 @@ a.avatar { text-decoration: none; }
   z-index: 1;
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px dashed rgba(251, 247, 239, 0.18);
+  border-top: 1px dashed rgba(242, 242, 240, 0.18);
   display: flex;
   gap: 10px;
   align-items: baseline;
@@ -697,7 +697,7 @@ a.avatar { text-decoration: none; }
   background: var(--danfo);
   color: var(--ink);
   border-radius: 14px;
-  box-shadow: 0 8px 20px -10px rgba(217, 147, 10, 0.8);
+  box-shadow: 0 8px 20px -10px rgba(224, 173, 0, 0.8);
   animation: zoneIn 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .zoneText { display: flex; flex-direction: column; gap: 3px; flex: 1; }
@@ -705,7 +705,7 @@ a.avatar { text-decoration: none; }
 .zoneText span { font-size: 14px; }
 .zoneClose {
   border: 0;
-  background: rgba(26, 23, 18, 0.12);
+  background: rgba(10, 14, 25, 0.12);
   color: var(--ink);
   width: 30px;
   height: 30px;
@@ -732,7 +732,7 @@ a.avatar { text-decoration: none; }
   z-index: 51; /* above the status-bar strip in globals.css */
   inset: 0;
   overflow: hidden;
-  background: #ede7d7;
+  background: #EDEDEB;
 }
 /* The map runs up under the phone's status bar (Uber-style); a soft dark
    fade keeps the clock and battery icons readable over light streets. */
@@ -744,7 +744,7 @@ a.avatar { text-decoration: none; }
   left: 0;
   right: 0;
   height: calc(env(safe-area-inset-top, 0px) * 1.8);
-  background: linear-gradient(rgba(26, 23, 18, 0.55), rgba(26, 23, 18, 0));
+  background: linear-gradient(rgba(10, 14, 25, 0.55), rgba(10, 14, 25, 0));
   pointer-events: none;
 }
 .mapFull {
@@ -783,7 +783,7 @@ a.avatar { text-decoration: none; }
   padding: 3px;
   border-radius: 16px;
   background: var(--asphalt);
-  box-shadow: 0 6px 18px -6px rgba(26, 23, 18, 0.55);
+  box-shadow: 0 6px 18px -6px rgba(10, 14, 25, 0.55);
 }
 .hudKid .avatar { width: 38px; height: 38px; font-size: 15px; }
 .hudKid .switcher { gap: 6px; }
@@ -800,7 +800,7 @@ a.avatar { text-decoration: none; }
   color: var(--paper);
   font-size: 14px;
   font-weight: 600;
-  box-shadow: 0 6px 18px -6px rgba(26, 23, 18, 0.55);
+  box-shadow: 0 6px 18px -6px rgba(10, 14, 25, 0.55);
 }
 .hudStatus .livedot { flex-shrink: 0; }
 .hudDotIdle {
@@ -808,7 +808,7 @@ a.avatar { text-decoration: none; }
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  border: 2px solid #8a8173;
+  border: 2px solid #6B6B6B;
 }
 .hudStatusText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hudSpeed {
@@ -816,13 +816,13 @@ a.avatar { text-decoration: none; }
   font-family: var(--mono);
   font-size: 11px;
   font-weight: 500;
-  color: #cfc7b8;
+  color: #CFCFCB;
   white-space: nowrap;
 }
 .hud .pushCard,
 .hud .zoneBanner { margin: 0; }
 /* Over the map the translucent green would vanish; make it solid. */
-.hud .recap { margin-top: 0; background: #eef8f2; }
+.hud .recap { margin-top: 0; background: #F0FDF4; }
 
 .sheet {
   position: absolute;
@@ -842,7 +842,7 @@ a.avatar { text-decoration: none; }
 .sheet .board {
   padding: 15px 18px 14px;
   border-radius: 20px;
-  box-shadow: 0 12px 28px -12px rgba(26, 23, 18, 0.6);
+  box-shadow: 0 12px 28px -12px rgba(10, 14, 25, 0.6);
 }
 .sheet .time { font-size: 42px; margin: 8px 0 2px; }
 .sheet .now { margin-top: 10px; padding-top: 9px; }
@@ -851,7 +851,7 @@ a.avatar { text-decoration: none; }
   border: 1px solid var(--line);
   border-radius: 18px;
   overflow: hidden;
-  box-shadow: 0 10px 24px -14px rgba(26, 23, 18, 0.45);
+  box-shadow: 0 10px 24px -14px rgba(10, 14, 25, 0.45);
 }
 .sheetPanel .driverRow {
   margin: 0;
@@ -877,7 +877,7 @@ a.avatar { text-decoration: none; }
   text-align: left;
 }
 .lineToggle:focus-visible { outline: 3px solid var(--danfo); outline-offset: -3px; }
-.lineCount { color: var(--danfo-deep); letter-spacing: 0.04em; white-space: nowrap; }
+.lineCount { color: var(--asphalt); letter-spacing: 0.04em; white-space: nowrap; }
 .sheetLine {
   max-height: 36dvh;
   overflow-y: auto;
@@ -889,15 +889,15 @@ a.avatar { text-decoration: none; }
 .idleSheet {
   padding: 16px 18px;
   border-radius: 20px;
-  box-shadow: 0 12px 28px -12px rgba(26, 23, 18, 0.45);
+  box-shadow: 0 12px 28px -12px rgba(10, 14, 25, 0.45);
 }
 .idleSheet .idleTime { font-size: 34px; margin: 8px 0 2px; }
 .idleSheet .idleNote { margin-top: 10px; }
-.sheet .recap { background: #eef8f2; margin-top: 12px; }
+.sheet .recap { background: #F0FDF4; margin-top: 12px; }
 .allStops {
   display: inline-block;
   margin-top: 8px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--danfo-deep);
+  color: var(--asphalt);
 }

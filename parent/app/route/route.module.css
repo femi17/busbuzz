@@ -75,7 +75,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 0 0 6px rgba(244, 176, 26, 0.22), 0 6px 14px -4px rgba(217, 147, 10, 0.6);
+  box-shadow: 0 0 0 6px rgba(255, 201, 0, 0.22), 0 6px 14px -4px rgba(224, 173, 0, 0.6);
 }
 .mine .node { border-color: var(--asphalt); }
 
@@ -106,5 +106,5 @@
   white-space: nowrap;
   align-self: center;
 }
-.tagNow { color: var(--danfo-deep); background: rgba(244, 176, 26, 0.14); }
+.tagNow { color: var(--asphalt); background: rgba(255, 201, 0, 0.14); }
 .tagMine { color: var(--asphalt); background: var(--danfo); }

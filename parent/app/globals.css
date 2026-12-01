@@ -4,15 +4,15 @@
    one signature colour, spent only on the bus and primary action.
    ============================================================ */
 :root {
-  --asphalt: #1A1712;
-  --paper: #FBF7EF;
-  --danfo: #F4B01A;
-  --danfo-deep: #D9930A;
-  --signal: #1FA971;
-  --alert: #E8412A;
-  --ink: #1A1712;
-  --muted: #8A8175;
-  --line: #E7DECE;
+  --asphalt: #0A0E19;
+  --paper: #F2F2F0;
+  --danfo: #FFC900;
+  --danfo-deep: #E0AD00;
+  --signal: #16A34A;
+  --alert: #DC2626;
+  --ink: #0A0E19;
+  --muted: #6B6B6B;
+  --line: #E8E8E6;
   --card: #FFFFFF;
 
   /* next/font injects these on <html> (see layout.tsx) */

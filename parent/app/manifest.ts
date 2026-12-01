@@ -12,8 +12,8 @@ export default function manifest(): MetadataRoute.Manifest {
     // Dark splash so the icon's own dark rounded-square tile merges into the
     // background — the launch screen then shows just the yellow bus + route
     // "floating", with no visible box behind the logo. Matches theme_color.
-    background_color: "#1A1712",
-    theme_color: "#1A1712",
+    background_color: "#0A0E19",
+    theme_color: "#0A0E19",
     categories: ["education", "navigation", "travel"],
     icons: [
       // Rasterised set generated from public/icon.svg (app/icon.png doubles

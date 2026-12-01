@@ -31,7 +31,7 @@
   font-family: var(--mono);
   font-size: 11px;
   letter-spacing: 0.16em;
-  color: var(--danfo-deep);
+  color: var(--asphalt);
   font-weight: 600;
   text-transform: uppercase;
 }
@@ -100,7 +100,7 @@
   font-family: var(--display);
   font-size: 15px;
   font-weight: 700;
-  color: #c0392b;
+  color: #B91C1C;
   cursor: pointer;
 }
 .signOut:disabled { opacity: 0.6; }
@@ -126,7 +126,7 @@
   color: var(--asphalt);
   margin-top: 3px;
 }
-.settingMsg { font-size: 12px; color: #1fa971; font-weight: 700; }
+.settingMsg { font-size: 12px; color: #16A34A; font-weight: 700; }
 .settingInput {
   width: 100%;
   height: 42px;
@@ -143,7 +143,7 @@
 .settingInput:focus {
   outline: none;
   border-color: var(--danfo);
-  box-shadow: 0 0 0 4px rgba(244, 176, 26, 0.16);
+  box-shadow: 0 0 0 4px rgba(255, 201, 0, 0.16);
 }
 .settingBtn,
 .settingBtnGhost {
@@ -175,8 +175,8 @@
 }
 .dangerCard {
   margin-top: 18px;
-  background: rgba(232, 65, 42, 0.06);
-  border: 1px solid rgba(232, 65, 42, 0.3);
+  background: rgba(220, 38, 38, 0.06);
+  border: 1px solid rgba(220, 38, 38, 0.3);
   border-radius: 16px;
   padding: 14px;
 }
@@ -185,7 +185,7 @@
   color: var(--muted);
   line-height: 1.5;
 }
-.dangerText b { color: #c0392b; }
+.dangerText b { color: #B91C1C; }
 .dangerActions {
   display: flex;
   gap: 10px;
@@ -197,7 +197,7 @@
   padding: 0 15px;
   border-radius: 12px;
   border: none;
-  background: #e8412a;
+  background: #DC2626;
   color: #fff;
   font-family: var(--display);
   font-weight: 700;

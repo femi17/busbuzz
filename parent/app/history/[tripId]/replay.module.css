@@ -6,7 +6,7 @@
   border-radius: 20px;
   overflow: hidden;
   border: 1px solid var(--line);
-  background: #ede7d7;
+  background: #EDEDEB;
 }
 
 .noToken {
@@ -25,7 +25,7 @@
   position: absolute;
   top: 10px;
   right: 10px;
-  background: rgba(26, 23, 18, 0.85);
+  background: rgba(10, 14, 25, 0.85);
   color: #fff;
   font-family: var(--mono);
   font-size: 12px;
@@ -40,27 +40,27 @@
   height: 12px;
   border-radius: 50%;
   background: #fff;
-  border: 2.5px solid #1a1712;
+  border: 2.5px solid #0A0E19;
   opacity: 0.55;
   transition: opacity 0.2s, background 0.2s;
 }
 .stopReached {
-  background: #f4b01a;
+  background: #FFC900;
   opacity: 1;
 }
 .stopMine {
   width: 16px;
   height: 16px;
-  border-color: #e8412a;
+  border-color: #DC2626;
   opacity: 1;
 }
 .busDot {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: #f4b01a;
+  background: #FFC900;
   border: 3px solid #fff;
-  box-shadow: 0 0 0 5px rgba(244, 176, 26, 0.25);
+  box-shadow: 0 0 0 5px rgba(255, 201, 0, 0.25);
 }
 
 .controls {
@@ -86,7 +86,7 @@
 
 .scrubber {
   flex: 1;
-  accent-color: #f4b01a;
+  accent-color: #FFC900;
   height: 28px;
 }
 

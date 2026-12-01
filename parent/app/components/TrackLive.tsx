@@ -619,11 +619,11 @@ export default function TrackLive({
       <div className={styles.arrivalCard}>
         <div className={styles.arrivalBadge}>
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <rect x="3" y="6" width="18" height="11" rx="2" fill="#1A1712" />
-            <rect x="5" y="8" width="5" height="4" fill="#F4B01A" />
-            <rect x="14" y="8" width="5" height="4" fill="#F4B01A" />
-            <circle cx="8" cy="18" r="2" fill="#1A1712" />
-            <circle cx="16" cy="18" r="2" fill="#1A1712" />
+            <rect x="3" y="6" width="18" height="11" rx="2" fill="#0A0E19" />
+            <rect x="5" y="8" width="5" height="4" fill="#FFC900" />
+            <rect x="14" y="8" width="5" height="4" fill="#FFC900" />
+            <circle cx="8" cy="18" r="2" fill="#0A0E19" />
+            <circle cx="16" cy="18" r="2" fill="#0A0E19" />
           </svg>
         </div>
         <div className={styles.arrivalTitle}>
@@ -1315,11 +1315,11 @@ function RouteStop({
       <div className={styles.node}>
         {state === "bus" && (
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <rect x="3" y="6" width="18" height="11" rx="2" fill="#1A1712" />
-            <rect x="5" y="8" width="5" height="4" fill="#F4B01A" />
-            <rect x="14" y="8" width="5" height="4" fill="#F4B01A" />
-            <circle cx="8" cy="18" r="2" fill="#1A1712" />
-            <circle cx="16" cy="18" r="2" fill="#1A1712" />
+            <rect x="3" y="6" width="18" height="11" rx="2" fill="#0A0E19" />
+            <rect x="5" y="8" width="5" height="4" fill="#FFC900" />
+            <rect x="14" y="8" width="5" height="4" fill="#FFC900" />
+            <circle cx="8" cy="18" r="2" fill="#0A0E19" />
+            <circle cx="16" cy="18" r="2" fill="#0A0E19" />
           </svg>
         )}
       </div>

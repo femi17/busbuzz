@@ -105,7 +105,7 @@ export default function ReplayPlayer({
           type: "line",
           source: "full-path",
           layout: { "line-cap": "round", "line-join": "round" },
-          paint: { "line-color": "#1A1712", "line-width": 3, "line-opacity": 0.18 },
+          paint: { "line-color": "#0A0E19", "line-width": 3, "line-opacity": 0.18 },
         });
         map.addSource("progress-path", {
           type: "geojson",
@@ -116,7 +116,7 @@ export default function ReplayPlayer({
           type: "line",
           source: "progress-path",
           layout: { "line-cap": "round", "line-join": "round" },
-          paint: { "line-color": "#F4B01A", "line-width": 4 },
+          paint: { "line-color": "#FFC900", "line-width": 4 },
         });
 
         for (const stop of data.stops) {

@@ -11,7 +11,7 @@
   max-width: 480px;
   height: calc(78px + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
-  background: rgba(251, 247, 239, 0.92);
+  background: rgba(242, 242, 240, 0.92);
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--line);
   display: flex;
@@ -32,4 +32,13 @@
 }
 .nav a.on { color: var(--asphalt); }
 .ic { width: 24px; height: 24px; }
-.nav a.on .ic { color: var(--danfo-deep); }
+.nav a.on .ic { color: var(--asphalt); }
+/* Active tab marker: a Danfo-yellow bar (yellow as fill, never as thin text). */
+.nav a::after {
+  content: "";
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  background: transparent;
+}
+.nav a.on::after { background: var(--danfo); }

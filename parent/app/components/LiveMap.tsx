@@ -34,14 +34,14 @@ const TRAIL_FRAME_MS = 120;
 /** Top-down Lagos "danfo"-yellow school bus, nose pointing up (north). */
 export const BUS_SVG = `
 <svg width="30" height="52" viewBox="0 0 30 52" aria-hidden="true">
-  <rect x="3" y="2" width="24" height="48" rx="7" fill="#1A1712" opacity=".18" transform="translate(1.5 2)"/>
-  <rect x="3" y="2" width="24" height="48" rx="7" fill="#F4B01A" stroke="#1A1712" stroke-width="2"/>
-  <rect x="6.5" y="5.5" width="17" height="8" rx="2.5" fill="#1A1712"/>
-  <rect x="3.6" y="19" width="2.6" height="24" rx="1.2" fill="#1A1712"/>
-  <rect x="23.8" y="19" width="2.6" height="24" rx="1.2" fill="#1A1712"/>
-  <rect x="9" y="18" width="12" height="2" rx="1" fill="#D9930A"/>
-  <rect x="9" y="30" width="12" height="2" rx="1" fill="#D9930A"/>
-  <rect x="8" y="44" width="14" height="3" rx="1.5" fill="#1A1712"/>
+  <rect x="3" y="2" width="24" height="48" rx="7" fill="#0A0E19" opacity=".18" transform="translate(1.5 2)"/>
+  <rect x="3" y="2" width="24" height="48" rx="7" fill="#FFC900" stroke="#0A0E19" stroke-width="2"/>
+  <rect x="6.5" y="5.5" width="17" height="8" rx="2.5" fill="#0A0E19"/>
+  <rect x="3.6" y="19" width="2.6" height="24" rx="1.2" fill="#0A0E19"/>
+  <rect x="23.8" y="19" width="2.6" height="24" rx="1.2" fill="#0A0E19"/>
+  <rect x="9" y="18" width="12" height="2" rx="1" fill="#E0AD00"/>
+  <rect x="9" y="30" width="12" height="2" rx="1" fill="#E0AD00"/>
+  <rect x="8" y="44" width="14" height="3" rx="1.5" fill="#0A0E19"/>
 </svg>`;
 
 const prefersReducedMotion = () =>
@@ -206,7 +206,7 @@ export default function LiveMap({
           source: PLAN_SOURCE,
           layout: { "line-cap": "round", "line-join": "round" },
           paint: {
-            "line-color": "#1A1712",
+            "line-color": "#0A0E19",
             "line-width": 4,
             "line-opacity": 0.28,
             "line-dasharray": [0.6, 1.6],
@@ -218,7 +218,7 @@ export default function LiveMap({
           type: "line",
           source: BREADCRUMB_SOURCE,
           layout: { "line-cap": "round", "line-join": "round" },
-          paint: { "line-color": "#F4B01A", "line-width": 5, "line-opacity": 0.9 },
+          paint: { "line-color": "#FFC900", "line-width": 5, "line-opacity": 0.9 },
         });
         setReady(true);
       });
@@ -466,21 +466,21 @@ export default function LiveMap({
 function FallbackMap() {
   return (
     <svg className={styles.fallback} viewBox="0 0 390 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-      <rect width="390" height="240" fill="#EDE7D7" />
-      <g stroke="#DDD3BE" strokeWidth="7" fill="none" strokeLinecap="round">
+      <rect width="390" height="240" fill="#EDEDEB" />
+      <g stroke="#DCDCD8" strokeWidth="7" fill="none" strokeLinecap="round">
         <path d="M-10 60 H400" />
         <path d="M-10 150 H400" />
         <path d="M70 -10 V250" />
         <path d="M260 -10 V250" />
       </g>
-      <g stroke="#CFC4AC" strokeWidth="3" fill="none">
+      <g stroke="#CACAC5" strokeWidth="3" fill="none">
         <path d="M-10 105 H400" />
         <path d="M160 -10 V250" />
       </g>
       <path
         d="M40 30 C 120 60, 90 130, 180 140 S 300 200, 350 210"
         fill="none"
-        stroke="#1A1712"
+        stroke="#0A0E19"
         strokeWidth="5"
         strokeLinecap="round"
         strokeDasharray="1 12"
@@ -488,16 +488,16 @@ function FallbackMap() {
       <path
         d="M40 30 C 120 60, 90 130, 155 138"
         fill="none"
-        stroke="#F4B01A"
+        stroke="#FFC900"
         strokeWidth="6"
         strokeLinecap="round"
       />
-      <circle cx="40" cy="30" r="6" fill="#1A1712" />
-      <circle cx="350" cy="210" r="7" fill="#fff" stroke="#1A1712" strokeWidth="4" />
+      <circle cx="40" cy="30" r="6" fill="#0A0E19" />
+      <circle cx="350" cy="210" r="7" fill="#fff" stroke="#0A0E19" strokeWidth="4" />
       <g transform="translate(155,138)">
-        <circle r="17" fill="#F4B01A" opacity="0.25" />
-        <circle r="11" fill="#F4B01A" stroke="#fff" strokeWidth="3" />
-        <rect x="-5" y="-4" width="10" height="8" rx="1.5" fill="#1A1712" />
+        <circle r="17" fill="#FFC900" opacity="0.25" />
+        <circle r="11" fill="#FFC900" stroke="#fff" strokeWidth="3" />
+        <rect x="-5" y="-4" width="10" height="8" rx="1.5" fill="#0A0E19" />
       </g>
     </svg>
   );

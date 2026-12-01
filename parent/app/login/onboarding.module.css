@@ -5,7 +5,7 @@
   z-index: 51; /* above the status-bar strip in globals.css */
   inset: 0;
   overflow: hidden;
-  background: #ede7d7;
+  background: #EDEDEB;
 }
 .screen::before {
   content: "";
@@ -15,7 +15,7 @@
   left: 0;
   right: 0;
   height: calc(env(safe-area-inset-top, 0px) * 1.8);
-  background: linear-gradient(rgba(26, 23, 18, 0.55), rgba(26, 23, 18, 0));
+  background: linear-gradient(rgba(10, 14, 25, 0.55), rgba(10, 14, 25, 0));
   pointer-events: none;
 }
 .brandPill {
@@ -35,7 +35,7 @@
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.22em;
-  box-shadow: 0 6px 18px -6px rgba(26, 23, 18, 0.55);
+  box-shadow: 0 6px 18px -6px rgba(10, 14, 25, 0.55);
 }
 .sheet {
   position: absolute;
@@ -50,7 +50,7 @@
   padding: 26px 24px calc(24px + env(safe-area-inset-bottom));
   background: var(--paper);
   border-radius: 28px 28px 0 0;
-  box-shadow: 0 -14px 34px -16px rgba(26, 23, 18, 0.5);
+  box-shadow: 0 -14px 34px -16px rgba(10, 14, 25, 0.5);
   display: flex;
   flex-direction: column;
 }
@@ -64,7 +64,7 @@
   margin-bottom: 10px;
   text-wrap: balance;
 }
-.title em { font-style: normal; color: var(--danfo-deep); }
+.title em { font-style: normal; color: var(--asphalt); box-shadow: inset 0 -0.3em 0 var(--danfo); }
 @media (min-width: 520px) {
   .sheet { bottom: 16px; border-radius: 28px; }
 }
@@ -102,7 +102,7 @@
 .field input:focus {
   outline: none;
   border-color: var(--danfo);
-  box-shadow: 0 0 0 4px rgba(244, 176, 26, 0.16);
+  box-shadow: 0 0 0 4px rgba(255, 201, 0, 0.16);
 }
 .cta {
   width: 100%;
@@ -138,7 +138,7 @@
 .error {
   font-size: 13px;
   font-weight: 600;
-  color: #c0392b;
+  color: #B91C1C;
   margin: -4px 0 12px;
   line-height: 1.45;
 }
