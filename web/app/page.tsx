@@ -186,17 +186,17 @@ export default function LandingPage() {
 
             <div className="mt-9 flex flex-col sm:flex-row justify-center lg:justify-start gap-3.5">
               <a
-                href="mailto:hello@busbuzz.com.ng?subject=School Demo Request"
+                href="/demo"
                 className="group inline-flex items-center justify-center gap-2 bg-amber text-night rounded-[var(--radius-btn)] px-7 py-3.5 text-base font-bold hover:brightness-105 active:scale-[0.98] transition-all duration-150"
               >
-                Book a school demo
+                Watch it on your school&apos;s streets
                 <ArrowRight size={18} className="group-hover:translate-x-0.5 transition-transform duration-150" />
               </a>
               <a
-                href="/demo"
+                href="mailto:hello@busbuzz.com.ng?subject=BusBuzz for our school"
                 className="inline-flex items-center justify-center bg-white/[0.05] border border-white/12 text-white rounded-[var(--radius-btn)] px-7 py-3.5 text-base font-medium hover:bg-white/[0.09] transition-colors duration-150"
               >
-                Watch it on your school&apos;s streets
+                Talk to us
               </a>
             </div>
 
@@ -441,13 +441,13 @@ export default function LandingPage() {
             We set up everything. You just tell us which routes you run.
           </p>
           <a
-            href="mailto:hello@busbuzz.com.ng?subject=BusBuzz Demo Request"
+            href="/demo"
             className="inline-flex items-center gap-2 mt-10 bg-amber text-night rounded-[var(--radius-btn)] px-9 py-4 text-lg font-bold hover:brightness-105 active:scale-[0.98] transition-all duration-150 shadow-[0_20px_50px_-16px_rgba(255,201,0,0.6)]"
           >
-            Book a free demo
+            Try the live demo
             <ArrowRight size={19} />
           </a>
-          <p className="mt-5 font-mono text-[12px] text-white/30 tracking-wide">hello@busbuzz.com.ng · Nigeria</p>
+          <p className="mt-5 font-mono text-[12px] text-white/40 tracking-wide">or talk to us: <a href="mailto:hello@busbuzz.com.ng?subject=BusBuzz for our school" className="underline-offset-2 hover:text-amber hover:underline">hello@busbuzz.com.ng</a></p>
         </ScrollReveal>
       </section>
 

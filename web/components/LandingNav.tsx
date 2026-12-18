@@ -8,7 +8,6 @@ const navLinks = [
   { href: '#how-it-works', label: 'How it works' },
   { href: '#pricing', label: 'Pricing' },
   { href: '#faq', label: 'FAQ' },
-  { href: '/demo', label: 'Live demo' },
 ];
 
 export function LandingNav() {
@@ -59,10 +58,10 @@ export function LandingNav() {
             Log in
           </Link>
           <a
-            href="mailto:hello@busbuzz.com.ng?subject=School Demo Request"
+            href="/demo"
             className="rounded-[var(--radius-btn)] bg-amber text-night px-4 py-2 text-sm font-bold hover:brightness-105 active:scale-[0.97] transition-all duration-150 shadow-[0_8px_20px_-8px_rgba(255,201,0,0.7)]"
           >
-            Book a demo
+            Try the live demo
           </a>
         </div>
 
@@ -96,11 +95,11 @@ export function LandingNav() {
             Log in
           </Link>
           <a
-            href="mailto:hello@busbuzz.com.ng?subject=School Demo Request"
+            href="/demo"
             onClick={() => setIsMobileMenuOpen(false)}
             className="rounded-[var(--radius-btn)] bg-amber text-night px-4 py-2.5 text-sm font-bold text-center hover:brightness-105 transition-all duration-150"
           >
-            Book a demo
+            Try the live demo
           </a>
         </div>
       )}
