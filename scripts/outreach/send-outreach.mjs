@@ -36,7 +36,7 @@ function key() {
   if (process.env.RESEND_OUTREACH_KEY) return process.env.RESEND_OUTREACH_KEY.trim();
   const env = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '.env.local');
   const m = fs.existsSync(env) && fs.readFileSync(env, 'utf8').match(/^RESEND_API_KEY=(.+)$/m);
-  return m ? m[1].trim() : '';
+  return m ? m[1].replace(/\s+#.*$/, '').trim().replace(/^["']|["']$/g, '') : '';
 }
 
 // ── CSV (quoted fields, commas, newlines) ──────────────────────────────────
