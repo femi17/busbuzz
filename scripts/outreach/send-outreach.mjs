@@ -99,7 +99,7 @@ There's no sign-up. It shows what the driver taps, what parents receive, and wha
 
 We supply the phone for each bus and handle the SIM and setup. It's N12,000 per bus a month (plus a N20,000 refundable device deposit), and you can cancel anytime.
 
-If it looks useful, just reply and I'll arrange a short call with whoever manages your buses.
+If it looks useful, just reply and I'll arrange a short call with whoever handles transport at your school.
 
 Femi Oduola
 BusBuzz · busbuzz.com.ng
@@ -114,7 +114,7 @@ If you'd rather not hear from us, reply "stop" and we won't email again.`;
 <p style="${p}"><a href="${esc(link)}" style="display:inline-block;background:#FFC900;color:#0A0E19;font-weight:bold;text-decoration:none;padding:12px 20px;border-radius:10px;">Watch your morning run</a></p>
 <p style="${p}">There's no sign-up. It shows what the driver taps, what parents receive, and what your office sees.</p>
 <p style="${p}">We supply the phone for each bus and handle the SIM and setup. It's &#8358;12,000 per bus a month (plus a &#8358;20,000 refundable device deposit), and you can cancel anytime.</p>
-<p style="${p}">If it looks useful, just reply and I'll arrange a short call with whoever manages your buses.</p>
+<p style="${p}">If it looks useful, just reply and I'll arrange a short call with whoever handles transport at your school.</p>
 <p style="${p}">Femi Oduola<br>BusBuzz · <a href="https://busbuzz.com.ng" style="color:#1A3360;">busbuzz.com.ng</a></p>
 <p style="margin:24px 0 0;font-size:12px;line-height:1.5;color:#888;">If you'd rather not hear from us, reply &ldquo;stop&rdquo; and we won't email again.</p>
 </div>`;
@@ -132,7 +132,7 @@ async function send(apiKey, to, mail, idem) {
       subject: mail.subject,
       text: mail.text,
       html: mail.html,
-      tags: [{ name: 'campaign', value: 'school_outreach_1' }],
+      tags: [{ name: 'campaign', value: process.env.OUTREACH_CAMPAIGN || 'school_outreach_1' }],
     }),
   });
   const body = await res.json().catch(() => ({}));
