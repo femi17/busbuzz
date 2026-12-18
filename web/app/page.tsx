@@ -193,10 +193,10 @@ export default function LandingPage() {
                 <ArrowRight size={18} className="group-hover:translate-x-0.5 transition-transform duration-150" />
               </a>
               <a
-                href="#how-it-works"
+                href="/demo"
                 className="inline-flex items-center justify-center bg-white/[0.05] border border-white/12 text-white rounded-[var(--radius-btn)] px-7 py-3.5 text-base font-medium hover:bg-white/[0.09] transition-colors duration-150"
               >
-                See how it works
+                Watch it on your school&apos;s streets
               </a>
             </div>
 

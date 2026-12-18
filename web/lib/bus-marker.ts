@@ -22,7 +22,7 @@ const MOVE_ABOVE_MS = 5 / 3.6;
 const STOP_BELOW_KMH = 2;
 const HEADING_TAU_MS = 250;
 
-const BUS_SVG = `
+export const BUS_SVG = `
 <svg width="26" height="46" viewBox="0 0 30 52" aria-hidden="true">
   <rect x="3" y="2" width="24" height="48" rx="7" fill="#0C1E3D" opacity=".2" transform="translate(1.5 2)"/>
   <rect x="3" y="2" width="24" height="48" rx="7" fill="#FFC900" stroke="#0C1E3D" stroke-width="2.2"/>
