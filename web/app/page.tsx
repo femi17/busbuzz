@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import { LandingNav } from '@/components/LandingNav';
+import { SalesWhatsAppLink, WhatsAppIcon } from '@/components/SalesWhatsApp';
 import { FaqAccordion } from '@/components/FaqAccordion';
 import { HeroVisual } from '@/components/landing/HeroVisual';
 import { NotificationCards } from '@/components/landing/NotificationCards';
@@ -192,12 +193,13 @@ export default function LandingPage() {
                 Watch it on your school&apos;s streets
                 <ArrowRight size={18} className="group-hover:translate-x-0.5 transition-transform duration-150" />
               </a>
-              <a
-                href="mailto:hello@busbuzz.com.ng?subject=BusBuzz for our school"
-                className="inline-flex items-center justify-center bg-white/[0.05] border border-white/12 text-white rounded-[var(--radius-btn)] px-7 py-3.5 text-base font-medium hover:bg-white/[0.09] transition-colors duration-150"
+              <SalesWhatsAppLink
+                from="hero"
+                className="inline-flex items-center justify-center gap-2 bg-white/[0.05] border border-white/12 text-white rounded-[var(--radius-btn)] px-7 py-3.5 text-base font-medium hover:bg-white/[0.09] transition-colors duration-150"
               >
-                Talk to us
-              </a>
+                <WhatsAppIcon size={19} />
+                Talk to us on WhatsApp
+              </SalesWhatsAppLink>
             </div>
 
             {/* the three alerts of every trip — real sequence, echoed in the timeline below */}
@@ -447,7 +449,16 @@ export default function LandingPage() {
             Try the live demo
             <ArrowRight size={19} />
           </a>
-          <p className="mt-5 font-mono text-[12px] text-white/40 tracking-wide">or talk to us: <a href="mailto:hello@busbuzz.com.ng?subject=BusBuzz for our school" className="underline-offset-2 hover:text-amber hover:underline">hello@busbuzz.com.ng</a></p>
+          <p className="mt-5 font-mono text-[12px] text-white/40 tracking-wide">
+            or talk to us:{' '}
+            <SalesWhatsAppLink from="closing" className="underline-offset-2 hover:text-amber hover:underline">
+              WhatsApp 0816 059 9149
+            </SalesWhatsAppLink>{' '}
+            ·{' '}
+            <a href="mailto:hello@busbuzz.com.ng?subject=BusBuzz for our school" className="underline-offset-2 hover:text-amber hover:underline">
+              hello@busbuzz.com.ng
+            </a>
+          </p>
         </ScrollReveal>
       </section>
 
@@ -488,6 +499,14 @@ export default function LandingPage() {
           <div className="h-2 w-24 hazard-stripe rounded-full opacity-70" />
         </div>
       </footer>
+
+      <SalesWhatsAppLink
+        from="floating"
+        ariaLabel="Chat with BusBuzz on WhatsApp"
+        className="fixed bottom-5 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-[0_10px_30px_-6px_rgba(0,0,0,0.45)] transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber lg:bottom-6 lg:right-6"
+      >
+        <WhatsAppIcon size={30} />
+      </SalesWhatsAppLink>
     </div>
   );
 }

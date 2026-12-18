@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { Map as MapLibreMap, Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { track } from '@vercel/analytics';
+import { salesWhatsAppHref, WhatsAppIcon } from '@/components/SalesWhatsApp';
 import { ArrowRight, Bus, Copy, Gauge, Loader2, MapPin, Pause, Play, RotateCcw } from 'lucide-react';
 import { OSM_STYLE, collapseAttribution } from '@/lib/osm';
 import { BUS_SVG } from '@/lib/bus-marker';
@@ -18,7 +19,6 @@ const loadMaplibre = async () => (await import('maplibre-gl')).default;
 type Maplibre = Awaited<ReturnType<typeof loadMaplibre>>;
 
 const LAGOS: LngLat = [3.3792, 6.5244];
-const WHATSAPP = process.env.NEXT_PUBLIC_SALES_WHATSAPP; // digits only, e.g. 2348012345678
 
 const isDesktop = () => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches;
 const reducedMotion = () =>
@@ -710,17 +710,15 @@ function EndCard({
             buy. <span className="font-semibold text-ink">₦12,000 per bus a month</span>, cancel anytime.
           </p>
           <div className="mt-6 flex flex-col gap-2.5">
-            {WHATSAPP && (
-              <a
-                href={`https://wa.me/${WHATSAPP}?text=${encodeURIComponent(`Hi BusBuzz, I just watched the demo for ${name}. I'd like to set it up.`)}`}
-                onClick={() => track('demo_cta', { school: name, channel: 'whatsapp' })}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 rounded-[var(--radius-btn)] bg-[#1FAF38] px-6 py-3.5 text-[15px] font-bold text-white hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy"
-              >
-                Chat with us on WhatsApp
-              </a>
-            )}
+            <a
+              href={salesWhatsAppHref(`Hi BusBuzz, I just watched the demo for ${name}. I'd like to set it up.`)}
+              onClick={() => track('demo_cta', { school: name, channel: 'whatsapp' })}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 rounded-[var(--radius-btn)] bg-[#1FAF38] px-6 py-3.5 text-[15px] font-bold text-white hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy"
+            >
+              <WhatsAppIcon size={19} /> Chat with us on WhatsApp
+            </a>
             <a
               href={`mailto:hello@busbuzz.com.ng?subject=${subject}&body=${body}`}
               onClick={() => track('demo_cta', { school: name, channel: 'email' })}
