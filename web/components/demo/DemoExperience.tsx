@@ -6,15 +6,20 @@ import type { Map as MapLibreMap, Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { track } from '@vercel/analytics';
 import { salesWhatsAppHref, WhatsAppIcon } from '@/components/SalesWhatsApp';
-import { ArrowRight, Bus, Copy, Gauge, Loader2, MapPin, Pause, Play, RotateCcw } from 'lucide-react';
+import { ArrowRight, Bus, Copy, Gauge, Loader2, MapPin, Pause, Play, RotateCcw, Smartphone } from 'lucide-react';
 import { OSM_STYLE, collapseAttribution } from '@/lib/osm';
 import { BUS_SVG } from '@/lib/bus-marker';
 import { along, bearingDeg, type LngLat } from '@/lib/road-path';
 import { planRun, suggestAddress, type DemoPlan, type Suggestion } from '@/lib/demo/plan';
 import { buildTimeline, clockLabel, type DemoEvent, type View } from '@/lib/demo/timeline';
+import { joinPair, newPairCode, packPlan, withChild, type PairLink } from '@/lib/demo/pair';
 import { DemoPhone, type PhoneState } from './DemoPhone';
+import { PairQr } from './PairQr';
 
 type Stage = 'setup' | 'pin' | 'planning' | 'run';
+/** The visitor's phone, paired by QR code: none → joining (run held) → live. */
+type PhoneLink = 'none' | 'joining' | 'live';
+type Sync = { wall: number; paused: boolean; speed: number };
 const loadMaplibre = async () => (await import('maplibre-gl')).default;
 type Maplibre = Awaited<ReturnType<typeof loadMaplibre>>;
 
@@ -45,9 +50,76 @@ export function DemoExperience({
   const [school, setSchool] = useState(initialSchool);
   const [address, setAddress] = useState(initialAddress);
   const [pos, setPos] = useState<LngLat | null>(initialPos);
-  const [plan, setPlan] = useState<DemoPlan | null>(null);
+  const [basePlan, setBasePlan] = useState<DemoPlan | null>(null);
+  const [childName, setChildName] = useState('');
+  const plan = useMemo(() => (basePlan ? withChild(basePlan, childName) : null), [basePlan, childName]);
   const [error, setError] = useState<string | null>(null);
   const [clock, setClock] = useState<string | null>(null);
+
+  // ── "Be the parent": pair a phone by QR code (lib/demo/pair.ts) ────────────
+  const [pairCode, setPairCode] = useState<string | null>(null);
+  const [phoneLink, setPhoneLink] = useState<PhoneLink>('none');
+  const linkRef = useRef<PairLink | null>(null);
+  const lastSeen = useRef(0);
+  const syncRef = useRef<Sync>({ wall: 0, paused: false, speed: 1 });
+  const remoteAckRef = useRef(0);
+  const cur = useRef({ plan, runKey, stage, phoneLink });
+  useEffect(() => {
+    cur.current = { plan, runKey, stage, phoneLink };
+  }, [plan, runKey, stage, phoneLink]);
+
+  useEffect(() => {
+    if (!pairCode) return;
+    const l = joinPair(pairCode, (m) => {
+      const c = cur.current;
+      if (m.t === 'hello' || m.t === 'ping' || m.t === 'ready') lastSeen.current = Date.now();
+      if (m.t === 'hello') {
+        if (c.stage !== 'run' || !c.plan) return;
+        if (c.phoneLink === 'none') track('demo_parent_scanned', { school: c.plan.school.name });
+        // Hold the run until the parent has set up, so they never miss it.
+        setPhoneLink('joining');
+        l.send({ t: 'plan', plan: packPlan(c.plan), run: c.runKey, start: false });
+      } else if (m.t === 'ready') {
+        if (c.stage !== 'run') return;
+        // Restart from the top with their child, so the phone gets every alert.
+        setChildName(m.child);
+        setRunKey((k) => k + 1);
+        setPhoneLink('live');
+        track('demo_parent_paired', { school: c.plan?.school.name ?? '' });
+      } else if (m.t === 'ack' && m.from === 'phone' && m.run === c.runKey) {
+        remoteAckRef.current += 1;
+      }
+    });
+    linkRef.current = l;
+    const beat = setInterval(() => {
+      const c = cur.current;
+      if (c.phoneLink === 'none') return;
+      if (Date.now() - lastSeen.current > 15_000) {
+        setPhoneLink('none'); // phone closed or out of signal
+        return;
+      }
+      if (c.stage === 'run') l.send({ t: 'state', run: c.runKey, ...syncRef.current });
+    }, 1000);
+    return () => {
+      clearInterval(beat);
+      l.close();
+      linkRef.current = null;
+    };
+  }, [pairCode]);
+
+  // A paired phone starts every new run together with the laptop.
+  useEffect(() => {
+    if (phoneLink === 'live' && plan && stage === 'run') linkRef.current?.send({ t: 'plan', plan: packPlan(plan), run: runKey, start: true });
+    if (phoneLink === 'live' && stage !== 'run') linkRef.current?.send({ t: 'idle' });
+  }, [phoneLink, plan, runKey, stage]);
+
+  const sendSync = useCallback((s: Partial<Sync>) => {
+    syncRef.current = { ...syncRef.current, ...s };
+    if (cur.current.phoneLink !== 'none') linkRef.current?.send({ t: 'state', run: cur.current.runKey, ...syncRef.current });
+  }, []);
+  const sendAck = useCallback(() => {
+    if (cur.current.phoneLink === 'live') linkRef.current?.send({ t: 'ack', from: 'laptop', run: cur.current.runKey });
+  }, []);
 
   // ── Pin stage: a draggable pin on the school gate ─────────────────────────
   const placePin = useCallback((p: LngLat) => {
@@ -129,8 +201,9 @@ export function DemoExperience({
       const p = await planRun(name, pos);
       pinRef.current?.remove();
       pinRef.current = null;
-      setPlan(p);
+      setBasePlan(p);
       setStage('run');
+      if (isDesktop()) setPairCode((c) => c ?? newPairCode());
       track('demo_started', { school: name, stops: p.stops.length });
     } catch {
       setError('We couldn’t plan a route from here. Check your connection and try again.');
@@ -139,7 +212,7 @@ export function DemoExperience({
   };
 
   const reset = () => {
-    setPlan(null);
+    setBasePlan(null);
     setClock(null);
     setStage('setup');
     pinRef.current?.remove();
@@ -206,8 +279,17 @@ export function DemoExperience({
           onClock={setClock}
           onReset={reset}
           onReplay={() => setRunKey((k) => k + 1)}
+          hold={phoneLink === 'joining'}
+          phoneLive={phoneLink === 'live'}
+          pairCode={pairCode}
+          syncRef={syncRef}
+          remoteAckRef={remoteAckRef}
+          onSync={sendSync}
+          onLocalAck={sendAck}
         />
       )}
+      {stage === 'run' && plan && pairCode && <PairCard code={pairCode} link={phoneLink} plan={plan} />}
+      {stage === 'run' && phoneLink === 'joining' && <HoldBanner onContinue={() => setPhoneLink('none')} />}
     </div>
   );
 }
@@ -405,6 +487,13 @@ function RunStage({
   onClock,
   onReset,
   onReplay,
+  hold,
+  phoneLive,
+  pairCode,
+  syncRef,
+  remoteAckRef,
+  onSync,
+  onLocalAck,
 }: {
   map: MapLibreMap;
   lib: Maplibre;
@@ -412,6 +501,15 @@ function RunStage({
   onClock: (c: string) => void;
   onReset: () => void;
   onReplay: () => void;
+  /** Paused while a phone that just scanned the QR code sets up. */
+  hold: boolean;
+  /** A phone is the parent: it acknowledges the alarm, not the demo. */
+  phoneLive: boolean;
+  pairCode: string | null;
+  syncRef: React.RefObject<Sync>;
+  remoteAckRef: React.RefObject<number>;
+  onSync: (s: Partial<Sync>) => void;
+  onLocalAck: () => void;
 }) {
   const tl = useMemo(() => buildTimeline(plan), [plan]);
   const yourArrival = useMemo(() => tl.events.find((e) => e.push?.alarm)?.sim ?? null, [tl]);
@@ -429,10 +527,15 @@ function RunStage({
   const manualViewAt = useRef(-Infinity);
   const ackRef = useRef(false);
   const wallRef = useRef(0);
+  const holdRef = useRef(hold);
+  const phoneLiveRef = useRef(phoneLive);
   useEffect(() => {
     pausedRef.current = paused;
     speedRef.current = speed;
-  }, [paused, speed]);
+    holdRef.current = hold;
+    phoneLiveRef.current = phoneLive;
+    onSync({ paused: paused || hold, speed });
+  }, [paused, speed, hold, phoneLive, onSync]);
 
   // Static layers: route, stops, school.
   useEffect(() => {
@@ -460,7 +563,7 @@ function RunStage({
     const b = new lib.LngLatBounds(coords[0], coords[0]);
     coords.forEach((c) => b.extend(c));
     map.fitBounds(b, {
-      padding: isDesktop() ? { top: 120, right: 520, bottom: 240, left: 80 } : { top: 36, right: 96, bottom: 28, left: 28 },
+      padding: isDesktop() ? { top: 230, right: 520, bottom: 240, left: 80 } : { top: 36, right: 96, bottom: 28, left: 28 },
       duration: reducedMotion() ? 0 : 1200,
       maxZoom: 15.5,
     });
@@ -472,18 +575,26 @@ function RunStage({
     };
   }, [map, lib, plan]);
 
-  const ack = useCallback(() => {
-    if (ackRef.current) return;
-    ackRef.current = true;
-    setPhone((p) => ({
-      ...p,
-      alarmAcked: true,
-      feed: [{ id: Date.now(), time: p.clock, text: 'Parent tapped “On my way”' }, ...p.feed],
-    }));
-  }, []);
+  const ack = useCallback(
+    (from: 'laptop' | 'phone') => {
+      if (ackRef.current) return;
+      ackRef.current = true;
+      if (from === 'laptop') onLocalAck();
+      setPhone((p) => ({
+        ...p,
+        alarmAcked: true,
+        feed: [
+          { id: Date.now(), time: p.clock, text: from === 'phone' ? 'Parent tapped “On my way” on their phone' : 'Parent tapped “On my way”' },
+          ...p.feed,
+        ],
+      }));
+    },
+    [onLocalAck],
+  );
 
   // The bus + the clock.
   useEffect(() => {
+    syncRef.current.wall = 0; // a fresh run: never let the phone see the last run's clock
     const el = document.createElement('div');
     el.className = 'bb-bus demo-bus';
     const body = document.createElement('div');
@@ -502,10 +613,12 @@ function RunStage({
     let lastUi = -1;
     let heading = Number.NaN;
     let alarmAt: number | null = null;
+    let alarmRealAt = 0;
     let lastStop = 0;
     let pushId = 0;
     let raf = 0;
     let finished = false;
+    let seenRemoteAck = remoteAckRef.current;
 
     const apply = (ev: DemoEvent) => {
       const time = clockLabel(ev.sim);
@@ -534,14 +647,35 @@ function RunStage({
     const frame = (t: number) => {
       const dt = last ? Math.min(250, t - last) : 16;
       last = t;
-      if (!pausedRef.current && !finished) wall += dt * speedRef.current;
+      // With a phone paired, the bus waits at the stop while the parent's phone
+      // rings (as long as it takes to tap "On my way", up to 20 s).
+      const waiting = phoneLiveRef.current && alarmAt != null && !ackRef.current && t - alarmRealAt < 20_000;
+      if (!pausedRef.current && !holdRef.current && !waiting && !finished) wall += dt * speedRef.current;
       if (wall >= tl.total) wall = tl.total;
+
+      while (evIdx < tl.events.length && tl.events[evIdx].wall <= wall) {
+        const ev = tl.events[evIdx++];
+        apply(ev);
+        if (ev.push?.alarm) {
+          alarmRealAt = t;
+          if (phoneLiveRef.current) {
+            wall = ev.wall; // stop exactly at the alarm
+            setGuide('The bus waits while the parent’s phone rings. Tap “On my way” on your phone.');
+            break;
+          }
+        }
+      }
       wallRef.current = wall;
+      syncRef.current.wall = wall;
+      syncRef.current.paused = pausedRef.current || holdRef.current || waiting;
 
-      while (evIdx < tl.events.length && tl.events[evIdx].wall <= wall) apply(tl.events[evIdx++]);
-
-      // Parent didn't tap "On my way"? The demo taps it for them.
-      if (alarmAt != null && !ackRef.current && wall - alarmAt > 4500) ack();
+      // The parent's phone tapped "On my way".
+      if (remoteAckRef.current !== seenRemoteAck) {
+        seenRemoteAck = remoteAckRef.current;
+        if (alarmAt != null) ack('phone');
+      }
+      // No phone paired and nobody tapped "On my way"? The demo taps it for them.
+      if (alarmAt != null && !ackRef.current && !phoneLiveRef.current && wall - alarmAt > 4500) ack('laptop');
 
       const s = tl.sAt(wall);
       if (!reduced || Math.floor(wall / 1000) !== Math.floor((wall - dt * speedRef.current) / 1000)) {
@@ -650,11 +784,20 @@ function RunStage({
             manualViewAt.current = wallRef.current;
             setView(v);
           }}
-          onAck={ack}
+          onAck={() => ack('laptop')}
         />
       </section>
 
-      {done && <EndCard plan={plan} tlTotalKm={tl.length / 1000} alerts={phone.pushes.length} onReplay={replay} onReset={onReset} />}
+      {done && (
+        <EndCard
+          plan={plan}
+          tlTotalKm={tl.length / 1000}
+          alerts={phone.pushes.length}
+          pairCode={phoneLive ? null : pairCode}
+          onReplay={replay}
+          onReset={onReset}
+        />
+      )}
     </>
   );
 }
@@ -663,12 +806,15 @@ function EndCard({
   plan,
   tlTotalKm,
   alerts,
+  pairCode,
   onReplay,
   onReset,
 }: {
   plan: DemoPlan;
   tlTotalKm: number;
   alerts: number;
+  /** Offer "replay with your phone as the parent" (laptop, no phone paired yet). */
+  pairCode: string | null;
   onReplay: () => void;
   onReset: () => void;
 }) {
@@ -709,6 +855,17 @@ function EndCard({
             For real, we put a phone in each of your buses, set up your routes and invite your parents. No hardware to
             buy. <span className="font-semibold text-ink">₦12,000 per bus a month</span>, cancel anytime.
           </p>
+          {pairCode && (
+            <div className="mt-5 hidden items-center gap-4 rounded-2xl bg-night p-3.5 text-white lg:flex">
+              <PairQr code={pairCode} size={76} />
+              <div>
+                <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] text-amber">Feel it as the parent</p>
+                <p className="mt-1 text-[14px] leading-snug text-white/80">
+                  Scan with your phone camera to watch again with your phone getting every alert.
+                </p>
+              </div>
+            </div>
+          )}
           <div className="mt-6 flex flex-col gap-2.5">
             <a
               href={salesWhatsAppHref(`Hi BusBuzz, I just watched the demo for ${name}. I'd like to set it up.`)}
@@ -739,6 +896,57 @@ function EndCard({
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function PairCard({ code, link, plan }: { code: string; link: PhoneLink; plan: DemoPlan }) {
+  const child = plan.stops.flatMap((s) => s.kids).find((k) => k.yours)?.name.split(' ')[0] ?? 'your child';
+  return (
+    <aside
+      aria-label="Use your phone as the parent's phone"
+      data-pair-code={code}
+      className="absolute left-6 top-20 z-20 hidden w-[440px] items-center gap-4 rounded-[var(--radius-card)] border border-white/10 bg-night/92 p-3.5 pr-5 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.7)] backdrop-blur-xl lg:flex"
+    >
+      {link === 'live' ? (
+        <>
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-green/20 text-green">
+            <Smartphone size={21} aria-hidden />
+          </span>
+          <div>
+            <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] text-amber">Your phone is the parent</p>
+            <p className="mt-1 text-[14px] leading-snug text-white/80">
+              Watch {child}&apos;s alerts arrive on your phone as the bus moves. Tap &ldquo;On my way&rdquo; there when it rings.
+            </p>
+          </div>
+        </>
+      ) : (
+        <>
+          <PairQr code={code} size={84} />
+          <div>
+            <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] text-amber">Feel it as the parent</p>
+            <p className="mt-1 text-[14px] leading-snug text-white/80">
+              Scan with your phone camera. Your phone becomes the parent&apos;s phone and gets every alert from this run, live.
+            </p>
+          </div>
+        </>
+      )}
+    </aside>
+  );
+}
+
+function HoldBanner({ onContinue }: { onContinue: () => void }) {
+  return (
+    <div className="fixed inset-x-0 top-16 z-50 flex justify-center px-4" role="status">
+      <div className="demo-pop flex max-w-[560px] items-center gap-4 rounded-2xl bg-amber px-5 py-3.5 text-night shadow-2xl">
+        <Smartphone size={22} className="shrink-0" aria-hidden />
+        <p className="text-[14.5px] font-semibold leading-snug">
+          Phone connected. The run is paused until the parent taps <span className="whitespace-nowrap">&ldquo;Start the run&rdquo;</span> on the phone.
+        </p>
+        <button onClick={onContinue} className="shrink-0 rounded-lg bg-night/10 px-3 py-2 text-[13px] font-bold hover:bg-night/15 focus-visible:outline-2 focus-visible:outline-night">
+          Continue without it
+        </button>
       </div>
     </div>
   );

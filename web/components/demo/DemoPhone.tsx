@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { BellRing, Check, MapPin, School, UserX } from 'lucide-react';
 import type { DemoPlan } from '@/lib/demo/plan';
 import type { View } from '@/lib/demo/timeline';
@@ -73,7 +74,18 @@ export function DemoPhone({
 }
 
 // ── Parent ──────────────────────────────────────────────────────────────────
-function ParentScreen({ plan, s, onAck }: { plan: DemoPlan; s: PhoneState; onAck: () => void }) {
+export function ParentScreen({
+  plan,
+  s,
+  onAck,
+  map,
+}: {
+  plan: DemoPlan;
+  s: PhoneState;
+  onAck: () => void;
+  /** Live map under the ETA (the "be the parent" phone). */
+  map?: ReactNode;
+}) {
   const yourStop = plan.stops.find((st) => st.kids.some((k) => k.yours));
   const child = yourStop?.kids.find((k) => k.yours)?.name.split(' ')[0] ?? 'Your child';
   let big: string;
@@ -104,8 +116,10 @@ function ParentScreen({ plan, s, onAck }: { plan: DemoPlan; s: PhoneState; onAck
         <p className="mt-1.5 text-[13px] text-white/70">{small}</p>
       </div>
 
+      {map && <div className="relative h-[36dvh] shrink-0">{map}</div>}
+
       {alarm && !s.alarmAcked && !s.yourBoarded && (
-        <div className="mx-3 -mt-3 rounded-2xl bg-amber p-3.5 text-night shadow-lg demo-ring">
+        <div className="relative z-10 mx-3 -mt-3 rounded-2xl bg-amber p-3.5 text-night shadow-lg demo-ring">
           <div className="flex items-center gap-2">
             <BellRing size={18} className="demo-shake" aria-hidden />
             <p className="text-[14px] font-bold">{alarm.title}</p>
