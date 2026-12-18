@@ -84,6 +84,10 @@ async function nearestPlace(p: LngLat, maxM = 900): Promise<Place | null> {
 /** "Adeniyi Jones Avenue" → "Adeniyi Jones Ave" — what fits on a phone. */
 function tidy(s: string): string {
   return s
+    // Map data glues words in places: "G Close41st Roadfestac" → "G Close 41st Road"
+    .replace(/([A-Za-z])(\d)/g, '$1 $2')
+    .replace(/\b(Road|Street|Avenue|Close|Crescent)[a-z]+\b/g, '$1')
+    .replace(/\bStr\b/g, 'St')
     .replace(/\bAvenue\b/g, 'Ave')
     .replace(/\bStreet\b/g, 'St')
     .replace(/\bRoad\b/g, 'Rd')
